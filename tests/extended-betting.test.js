@@ -133,44 +133,82 @@ test("all 21 unordered hop combinations resolve independently of totals in both 
   }
 });
 
-test("bonus cycles persist across point hits, pay once, prevent late entry and reset on every seven", () => {
+test("each bonus reopens after paying, with fresh progress and no effect on other bonuses", () => {
+  const small = "bonus-small",
+    tall = "bonus-tall",
+    all = "bonus-all";
   for (const mode of ["craps", "crapless"]) {
     const { state, player } = table(mode);
-    for (const id of Object.keys(game.BONUS_NUMBERS))
-      game.place(state, player.id, id, 500);
+    const row = (id) => rowFor(state, player, id);
+    for (const id of [small, tall, all]) game.place(state, player.id, id, 500);
     roll(state, [1, 1]);
-    assert.deepEqual(state.bonus.hits, [2]);
+    assert.deepEqual(row(all).progress, [2]);
     assert(player.bets.every((bet) => !game.canRemoveBet(bet)));
     assert.throws(
       () => game.remove(state, player.id, player.bets[0].id),
       /bonus bet is locked/,
     );
     assert.throws(
-      () => game.place(state, player.id, "bonus-all", 500),
+      () => game.place(state, player.id, all, 500),
       /Enter bonus bets/,
     );
-    // Include repeats and a made point: neither restarts a bonus cycle.
     for (const n of [3, 4, 4, 5, 6]) roll(state, diceFor(n));
     assert.equal(player.bank, 100000 - 1500 + 17500);
-    assert.deepEqual(player.bets.map((bet) => bet.type).sort(), [
-      "bonus-all",
-      "bonus-tall",
-    ]);
+    assert.deepEqual(player.bets.map((bet) => bet.type).sort(), [all, tall]);
+    assert.deepEqual(row(all).progress, game.BONUS_NUMBERS[small]);
+    assert.equal(row(tall).available, false);
+    assert.equal(row(small).available, true);
+    assert.deepEqual(row(small).progress, []);
+    game.place(state, player.id, small, 500);
+    assert.equal(player.bets.at(-1).started, false);
+
     for (const n of [8, 9, 10, 11, 12]) roll(state, diceFor(n));
-    assert.equal(player.bank, 221500);
-    assert.equal(player.bets.length, 0);
-    assert.throws(
-      () => game.place(state, player.id, "bonus-small", 500),
-      /Enter bonus bets/,
+    assert.equal(player.bank, 221000);
+    assert.deepEqual(
+      player.bets.map((bet) => bet.type),
+      [small],
     );
+    assert.equal(row(small).available, false);
+    assert.deepEqual(row(small).progress, []);
+    for (const id of [tall, all]) {
+      assert.equal(row(id).available, true);
+      assert.deepEqual(row(id).progress, []);
+      game.place(state, player.id, id, 500);
+    }
+    for (const n of game.BONUS_NUMBERS[small]) roll(state, diceFor(n));
+    assert.equal(player.bank, 237500);
+    assert.deepEqual(player.bets.map((bet) => bet.type).sort(), [all, tall]);
+    assert.deepEqual(row(all).progress, game.BONUS_NUMBERS[small]);
     roll(state, [3, 4]);
-    assert.deepEqual(state.bonus.hits, []);
-    assert.equal(rowFor(state, player, "bonus-small").available, true);
-    game.place(state, player.id, "bonus-small", 500);
-    roll(state, [3, 4]); // natural seven is a bonus loss as well
-    assert.deepEqual(state.bonus.hits, []);
+    assert.equal(player.bets.length, 0);
+    for (const id of [small, tall, all]) {
+      assert.equal(row(id).available, true);
+      assert.deepEqual(row(id).progress, []);
+    }
+    game.place(state, player.id, small, 500);
+    roll(state, [3, 4]); // Natural seven also sweeps the bonus.
+    assert.equal(player.bank, 237000);
     assert.equal(player.bets.length, 0);
   }
+});
+
+test("saved shared bonus progress keeps unfinished bets and reopens completed sets", () => {
+  const { state, player } = table();
+  game.place(state, player.id, "bonus-all", 500);
+  player.bets[0].started = true;
+  state.bonus = { hits: [2, 3, 4, 5, 6, 8] };
+  assert.equal(rowFor(state, player, "bonus-small").available, true);
+  assert.deepEqual(rowFor(state, player, "bonus-tall").progress, [8]);
+  assert.equal(rowFor(state, player, "bonus-all").available, false);
+  game.place(state, player.id, "bonus-small", 500);
+  for (const n of [9, 10, 11, 12]) roll(state, diceFor(n));
+  assert.equal(player.bank, 187000);
+  assert.deepEqual(
+    player.bets.map((bet) => bet.type),
+    ["bonus-small"],
+  );
+  assert.deepEqual(rowFor(state, player, "bonus-small").progress, []);
+  assert.deepEqual(rowFor(state, player, "bonus-all").progress, []);
 });
 
 test("direct opposition is symmetric and atomic, while separate casino hedges remain allowed", () => {
@@ -274,7 +312,7 @@ test("bonus progress and contract removal rules survive wire snapshots and authe
   hub.receive("one", { type: "bet", betId: "bonus-all", amount: 500 });
   roll(hub.state, [1, 1]);
   const saved = JSON.parse(JSON.stringify(game.snapshot(hub.state)));
-  assert.deepEqual(saved.bonus.hits, [2]);
+  assert.deepEqual(saved.bonus["bonus-all"], [2]);
   assert.equal(saved.players[0].bets[0].started, true);
   assert.throws(
     () => game.remove(saved, welcome.playerId, saved.players[0].bets[0].id),
@@ -286,8 +324,8 @@ test("bonus progress and contract removal rules survive wire snapshots and authe
   hub.receive("two", { type: "join", code: "RULES", token: welcome.token });
   assert.equal(hub.state.players.length, 1);
   assert.deepEqual(
-    reconnected.filter((message) => message.type === "state").at(-1).state.bonus
-      .hits,
+    reconnected.filter((message) => message.type === "state").at(-1).state
+      .bonus["bonus-all"],
     [2],
   );
   roll(hub.state, [3, 4]);

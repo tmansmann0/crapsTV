@@ -11,7 +11,7 @@ All money is integer cents. Table minimums round up to each wager's legal whole-
 | `bonus-all`   | Collect all ten non-seven totals before any seven; pays 175:1 once and comes down.                                                                    |
 | `hop-A-B`     | 21 unordered dice pairs, `1 <= A <= B <= 6`. One roll; doubles pay 30:1, mixed pairs 15:1. Other pairs with the same total lose.                      |
 
-Bonus entry is available before the first roll or on the come-out immediately after a seven. Bonuses can be removed before their first roll; they become contracts once rolled. Table-wide `state.bonus.hits` records distinct totals since the last seven, survives made points, snapshots and reconnects, and resets on every seven, including come-out naturals. Each bonus bet carries `started` so take-down validation survives serialization. Catalogue rows expose `targets` and `progress`.
+Each bonus opens for betting at the start of play, immediately after a seven, and immediately after its own set completes. Rebetting starts with an empty set, and other bonuses keep their progress. Any seven resets all three, including on the come-out. Bonuses can be removed before their first roll and lock once rolled. The room saves progress for each bonus and the `started` flag on each wager. Catalogue rows expose `targets` and `progress`.
 
 Pass/Come odds are 2:1 on 4/10, 3:2 on 5/9, and 6:5 on 6/8. Don't odds are their reciprocals: 1:2, 2:3, and 5:6. Existing five-times-stake odds caps remain in effect. Both types of odds can be taken down independently. A traveled Pass/Come contract cannot be removed; a Don't contract can be removed with its attached odds.
 

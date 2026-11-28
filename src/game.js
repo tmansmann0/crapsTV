@@ -120,6 +120,16 @@ const BONUS_PROBABILITIES = Object.fromEntries(
     bonusProbability(numbers),
   ]),
 );
+
+function bonusCycleHits(bonus, id, numbers) {
+  if (bonus?.[id]) return bonus[id];
+  // Older saves shared one list of hits until the seven. Any set already
+  // completed in that list is ready to begin a fresh cycle.
+  const legacyHits = bonus?.hits ?? [];
+  return numbers.every((number) => legacyHits.includes(number))
+    ? []
+    : legacyHits;
+}
 export const money = (n) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -189,7 +199,7 @@ export function createState(code = "LOCAL") {
     throw: null,
     rolls: [],
     lastRoll: null,
-    bonus: { hits: [] },
+    bonus: {},
     houseHand: newHouseHand(),
     log: [],
     createdAt: Date.now(),
@@ -369,26 +379,29 @@ export function catalogue(state, player) {
           quantum: (6 / gcd(6, WAYS[n])) * 100,
         }))
       : []),
-    ...Object.entries(BONUS_NUMBERS).map(([id, numbers]) => ({
-      id,
-      name:
-        id === "bonus-small"
-          ? "All Small"
-          : id === "bonus-tall"
-            ? "All Tall"
-            : "Make ’em All",
-      group: "Bonus bets",
-      payout: id === "bonus-all" ? "175:1" : "34:1",
-      prob: BONUS_PROBABILITIES[id],
-      edge:
-        (1 - BONUS_PROBABILITIES[id] * (id === "bonus-all" ? 176 : 35)) * 100,
-      description: `Roll every ${numbers.join(", ")} before any 7, including come-out 7s. Enter only before the first roll or immediately after a 7. Locks after the first roll; pays once and comes down.`,
-      available: !point && (!state.rolls.length || state.lastRoll?.total === 7),
-      unavailableReason:
-        "Enter bonus bets before the first roll or immediately after a 7.",
-      progress: numbers.filter((n) => state.bonus?.hits?.includes(n)),
-      targets: numbers,
-    })),
+    ...Object.entries(BONUS_NUMBERS).map(([id, numbers]) => {
+      const hits = bonusCycleHits(state.bonus, id, numbers);
+      return {
+        id,
+        name:
+          id === "bonus-small"
+            ? "All Small"
+            : id === "bonus-tall"
+              ? "All Tall"
+              : "Make ’em All",
+        group: "Bonus bets",
+        payout: id === "bonus-all" ? "175:1" : "34:1",
+        prob: BONUS_PROBABILITIES[id],
+        edge:
+          (1 - BONUS_PROBABILITIES[id] * (id === "bonus-all" ? 176 : 35)) * 100,
+        description: `Roll every ${numbers.join(", ")} before any 7, including come-out 7s. Bet at the start of a cycle, after a 7, or after this bonus completes. Each new bet starts from zero and locks after its first roll.`,
+        available: hits.length === 0,
+        unavailableReason:
+          "Enter bonus bets before the next cycle starts, after a 7 or when this bonus completes.",
+        progress: numbers.filter((n) => hits.includes(n)),
+        targets: numbers,
+      };
+    }),
     ...Array.from({ length: 6 }, (_, i) => i + 1).flatMap((a) =>
       Array.from({ length: 7 - a }, (_, i) => a + i).map((b) => ({
         id: `hop-${a}-${b}`,
@@ -1502,11 +1515,19 @@ export function finishRoll(
       .some(
         (roll) => roll.shooterId !== shooterId || roll.kind === "seven-out",
       );
-  s.bonus ??= { hits: [] };
-  s.bonus.hits =
-    total === 7
-      ? []
-      : [...new Set([...s.bonus.hits, total])].sort((a, b) => a - b);
+  const completedBonuses = new Set();
+  const nextBonus = {};
+  if (total !== 7) {
+    for (const [id, numbers] of Object.entries(BONUS_NUMBERS)) {
+      const hits = [
+        ...new Set([...bonusCycleHits(s.bonus, id, numbers), total]),
+      ];
+      if (numbers.every((number) => hits.includes(number)))
+        completedBonuses.add(id);
+      else nextBonus[id] = hits;
+    }
+  }
+  s.bonus = nextBonus;
   const events = [];
   const presentationSources = {};
   const rules = { ...DEFAULT_HOUSE_RULES, ...s.config.houseRules };
@@ -1684,9 +1705,7 @@ export function finishRoll(
       } else if (kind === "bonus") {
         b.started = true;
         if (total === 7) settleBet(b, "lose");
-        else if (
-          BONUS_NUMBERS[b.type].every((number) => s.bonus.hits.includes(number))
-        )
+        else if (completedBonuses.has(b.type))
           settleBet(b, "win", b.type === "bonus-all" ? 175 : 34);
       } else if (kind === "hop") {
         const other = Number(secondDie);

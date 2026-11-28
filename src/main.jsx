@@ -40,26 +40,6 @@ const EMPTY_MUSIC_SEARCH = {
   error: "",
   queueing: null,
 };
-function JukeboxTVStatus({ music }) {
-  return (
-    <div className="jukebox-tv-status" role="status" aria-label="Table music">
-      <Music2 size={16} aria-hidden="true" />
-      <div>
-        {music.title && <strong title={music.title}>{music.title}</strong>}
-        {music.paused ? (
-          <span>Playback paused</span>
-        ) : music.next ? (
-          <span title={music.next}>Next · {music.next}</span>
-        ) : music.queued ? (
-          <span>Awaiting approval</span>
-        ) : music.failed && !music.title ? (
-          <span>Last song couldn’t play</span>
-        ) : null}
-      </div>
-      {music.queued > 0 && <small>{music.queued} queued</small>}
-    </div>
-  );
-}
 function Table3D(props) {
   return (
     <Suspense
@@ -768,10 +748,6 @@ function App() {
           coveredByChanceRoll={!!houseRulePrompt}
           onAction={sceneAction}
         />
-        {DESKTOP_DISPLAY &&
-          status === "connected" &&
-          !state?.pausedAt &&
-          jukebox?.tv && <JukeboxTVStatus music={jukebox.tv} />}
         {JukeboxVideo && status === "connected" && jukebox?.video && (
           <Suspense fallback={null}>
             <JukeboxVideo
