@@ -2,7 +2,7 @@ export const HOUSE_RULES = {
   secondWind: {
     defaultPrice: 50000,
     label: "Second Wind",
-    detail: "An initial 7 can be rerolled once.",
+    detail: "A seven-out can be rerolled once while a point is on.",
     clip: "house-second-wind",
     setting: "secondWindTarget",
   },

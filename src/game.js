@@ -1436,7 +1436,7 @@ export function beginRoll(
   assert(timeline, "The dice did not settle. Please throw again.");
   const rules = s.config.houseRules;
   const announce = rules?.announce === true;
-  const access = houseRuleAccess(s, "secondWind");
+  const access = s.point ? houseRuleAccess(s, "secondWind") : null;
   if (
     access &&
     (access.target > 1 || announce) &&

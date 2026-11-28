@@ -68,7 +68,8 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   justify-items: center;
-  padding: 6.5vmin 6vmin 5.5vmin;
+  padding: calc(6.5vmin + var(--rule-vertical-offset)) 6vmin
+    calc(5.5vmin - var(--rule-vertical-offset));
 }
 .hrc-wash {
   position: absolute;

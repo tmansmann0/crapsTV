@@ -46,6 +46,7 @@ export function saveTableAudioSettings(settings) {
 export function createTableAudio() {
   let context,
     effects,
+    houseRules,
     audition,
     settings = DEFAULT_TABLE_AUDIO,
     prepared,
@@ -92,6 +93,7 @@ export function createTableAudio() {
     settings = next;
     if (context?.state !== "running") return;
     effects.gain.value = settings.effects;
+    houseRules.gain.value = settings.houseRulesVolume;
     audition.gain.value = settings.effects || DEFAULT_TABLE_AUDIO.effects;
     setLoop(
       "ambience",
@@ -114,6 +116,8 @@ export function createTableAudio() {
         context = new AudioContext();
         effects = context.createGain();
         effects.connect(context.destination);
+        houseRules = context.createGain();
+        houseRules.connect(context.destination);
         audition = context.createGain();
         audition.connect(context.destination);
       }
@@ -253,7 +257,11 @@ export function createTableAudio() {
   }
 
   function houseRuleContact(speed, delay) {
-    if (context?.state !== "running" || !settings.effects || document.hidden)
+    if (
+      context?.state !== "running" ||
+      !settings.houseRulesVolume ||
+      document.hidden
+    )
       return;
     if (delay < -freshImpactMs) return;
     play(
@@ -261,15 +269,21 @@ export function createTableAudio() {
       Math.max(0.24, Math.min(0.8, speed / 6)),
       0,
       context.currentTime + Math.max(0, Math.min(100, delay)) / 1000,
+      houseRules,
     );
   }
 
   function houseRuleRoll({ phase, hit, flight }, serverNow) {
-    if (context?.state !== "running" || !settings.effects || document.hidden)
+    if (
+      context?.state !== "running" ||
+      !settings.houseRulesVolume ||
+      document.hidden
+    )
       return;
     if (phase === "entering") {
       const now = context.currentTime;
-      if (!play("thunder", 0.62, 0, now)) play("rail", 0.48, 0, now);
+      if (!play("thunder", 0.62, 0, now, houseRules))
+        play("rail", 0.48, 0, now, houseRules);
     } else if (flight) {
       const now = context.currentTime;
       flight.hops.forEach(({ contacts }, index) => {
@@ -282,21 +296,28 @@ export function createTableAudio() {
             volume,
             index === 0 ? -1.2 : 1.2,
             now + Math.max(0, delay) / 1000,
+            houseRules,
           );
         }
       });
     } else if (phase === "revealed") {
       const when = context.currentTime + 0.12;
-      if (!play(hit ? "cheer" : "groan", hit ? 0.72 : 0.63, 0, when))
-        play(hit ? "chips" : "felt", 0.6, 0, when);
+      if (
+        !play(hit ? "cheer" : "groan", hit ? 0.72 : 0.63, 0, when, houseRules)
+      )
+        play(hit ? "chips" : "felt", 0.6, 0, when, houseRules);
     }
   }
 
   function houseRuleReveal(rule) {
-    if (context?.state !== "running" || !settings.effects || document.hidden)
+    if (
+      context?.state !== "running" ||
+      !settings.houseRulesVolume ||
+      document.hidden
+    )
       return;
     const clip = HOUSE_RULES[rule]?.clip;
-    if (clip) play(clip, 0.85, 0);
+    if (clip) play(clip, 0.85, 0, context.currentTime, houseRules);
   }
 
   async function preview() {

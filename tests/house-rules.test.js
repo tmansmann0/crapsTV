@@ -159,6 +159,7 @@ for (const {
       game.setHouseRule(state, host.id, "secondWindTarget", target);
     game.setHouseRule(state, host.id, "announce", announce);
     game.start(state, host.id);
+    roll(state, [2, 2]);
     state.nextRollAt = 0;
     const original = crypto.getRandomValues.bind(crypto);
     const expected = [...draws];
@@ -173,13 +174,13 @@ for (const {
     assert.equal(flight.seed, finalSeed);
     assert.equal(flight.secondWind === true, announce && draws.length === 3);
     assert.equal(state.throw, flight);
-    assert.equal(state.rolls.length, 0);
+    assert.equal(state.rolls.length, 1);
     assert.throws(
       () => game.setHouseRule(state, host.id, "secondWindTarget", 50),
       /Wait for the dice/,
     );
     game.finishRoll(state);
-    assert.equal(state.rolls.length, 1);
+    assert.equal(state.rolls.length, 2);
     assert.equal(state.lastRoll.total, result);
     assert.equal(
       state.lastRoll.houseRulesTriggered?.includes("secondWind") ?? false,
@@ -876,6 +877,7 @@ for (const [launchSeed, hit] of [
       quote: quote(state, "secondWind"),
     });
     game.rotateShooter(state);
+    roll(state, [2, 2]);
     const draws = [0, 0, launchSeed, launchSeed, ...(hit ? [2] : [])];
     const native = crypto.getRandomValues.bind(crypto);
     t.mock.method(crypto, "getRandomValues", (buffer) => {
@@ -931,6 +933,7 @@ test("a silent Second Wind uses one charge for another shooter's successful rero
   game.start(state, host.id);
   game.buyHouseRule(state, host.id, "secondWind", quote(state, "secondWind"));
   game.rotateShooter(state);
+  roll(state, [2, 2]);
   state.nextRollAt = 0;
   const draws = [0, chanceDraw(1, 1), 2];
   const native = crypto.getRandomValues.bind(crypto);
@@ -948,6 +951,39 @@ test("a silent Second Wind uses one charge for another shooter's successful rero
   assert.equal(result.houseRulesTriggered, undefined);
   assert.equal(activeTableHouseRulePass(state, "secondWind"), null);
   assert.equal(draws.length, 0);
+});
+
+test("Second Wind keeps a winning come-out seven and leaves the paid use available", (t) => {
+  const { state, host } = table();
+  game.setHouseRule(state, host.id, "secondWind", "purchase");
+  game.setHouseRule(state, host.id, "secondWindTarget", 12);
+  game.start(state, host.id);
+  game.buyHouseRule(state, host.id, "secondWind", quote(state, "secondWind"));
+  game.place(state, host.id, "pass", 500);
+  state.nextRollAt = 0;
+  const native = crypto.getRandomValues.bind(crypto);
+  let seedDraws = 0;
+  t.mock.method(crypto, "getRandomValues", (buffer) => {
+    if (!(buffer instanceof Uint32Array) || buffer.length !== 1)
+      return native(buffer);
+    assert.equal(++seedDraws, 1, "Come-out must skip the chance check");
+    buffer[0] = 0;
+    return buffer;
+  });
+  const flight = game.beginRoll(
+    state,
+    host.id,
+    { x: 0, power: 0.7 },
+    {
+      deferHouseRules: true,
+    },
+  );
+  assert.equal(flight.houseRuleAttempt, undefined);
+  const result = game.finishRoll(state);
+  assert.equal(result.kind, "natural");
+  assert.equal(result.total, 7);
+  assert.equal(result.events[0].delta, 500);
+  assert.equal(activeTableHouseRulePass(state, "secondWind").remainingUses, 1);
 });
 
 test("physical chance hops roll out all 36 pairs at equal odds", () => {

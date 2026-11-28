@@ -61,6 +61,11 @@ export default function TableAudioDialog({
         onChange={(value) => update("effects", value)}
       />
       <Level
+        label="House Rules volume"
+        value={settings.houseRulesVolume}
+        onChange={(value) => update("houseRulesVolume", value)}
+      />
+      <Level
         label="Room ambience"
         value={settings.ambience}
         onChange={(value) => update("ambience", value)}

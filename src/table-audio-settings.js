@@ -7,6 +7,7 @@ export const MUSIC_TRACKS = {
 
 export const DEFAULT_TABLE_AUDIO = {
   effects: 0.75,
+  houseRulesVolume: 0.75,
   ambience: 0,
   music: "off",
   musicVolume: 0.4,
@@ -17,8 +18,12 @@ export function normalizeTableAudio(saved) {
     Number.isFinite(saved?.[key])
       ? Math.max(0, Math.min(1, saved[key]))
       : DEFAULT_TABLE_AUDIO[key];
+  const effects = level("effects");
   return {
-    effects: level("effects"),
+    effects,
+    houseRulesVolume: Number.isFinite(saved?.houseRulesVolume)
+      ? level("houseRulesVolume")
+      : effects,
     ambience: level("ambience"),
     music: Object.hasOwn(MUSIC_TRACKS, saved?.music) ? saved.music : "off",
     musicVolume: level("musicVolume"),
