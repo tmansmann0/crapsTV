@@ -23,8 +23,10 @@ import {
   DEFAULT_DRINKING_RULES,
   botDrinkLoadAfter,
   drinkDescription,
+  drinkOfferCost,
   drinkPrice,
   drinkVerificationBot,
+  offeredDrinkCount,
   validDrinkingRules,
 } from "./drinking-mode.js";
 import {
@@ -212,9 +214,6 @@ export function equity(p) {
 export function net(p) {
   const { added = 0, removed = 0 } = p.bankrollAdjustments ?? {};
   return equity(p) - p.buyIn - added + removed;
-}
-export function drinkOfferLimit(player, price) {
-  return price > 0 ? Math.floor(player.bank / price) : 0;
 }
 export function snapshot(state) {
   return structuredClone(state);
@@ -619,10 +618,17 @@ function betting(s) {
   assert(s.status === "playing", "The table isn’t taking bets yet.");
   assert(!s.rolling, "Dice are out. Wait for the next betting window.");
 }
-function normalizeDrinkingRules(rules) {
+function normalizeDrinkingRules(rules, current = DEFAULT_DRINKING_RULES) {
+  if (rules && typeof rules === "object" && !Array.isArray(rules)) {
+    rules = {
+      offerEscalationEnabled: current.offerEscalationEnabled,
+      offerEscalationMultiplier: current.offerEscalationMultiplier,
+      ...rules,
+    };
+  }
   assert(
     validDrinkingRules(rules),
-    "Enter drink values from $1 to $1,000,000 and a whole markup from 0% to 1000%.",
+    "Enter drink values from $1 to $1,000,000, a whole markup from 0% to 1000%, and an escalation multiplier from 1.25 to 10.",
   );
   return Object.fromEntries(
     Object.keys(DEFAULT_DRINKING_RULES).map((key) => [key, rules[key]]),
@@ -695,7 +701,10 @@ export function setDrinkingRules(s, id, rules) {
   assert(s.status !== "ended", "The session has ended.");
   assert(s.config.drinkingMode, "Drinking Mode is off.");
   assert(!s.rolling, "Wait for the dice to land before changing drink rules.");
-  s.config.drinkingRules = normalizeDrinkingRules(rules);
+  s.config.drinkingRules = normalizeDrinkingRules(
+    rules,
+    s.config.drinkingRules,
+  );
 }
 export function start(s, id) {
   admin(s, id);
@@ -1048,41 +1057,46 @@ function drinkPlayer(s, id) {
   return player;
 }
 
-function drinkAmount(s, unit, quantity, kind) {
-  const price = drinkPrice(
-    s.config.drinkingRules ?? DEFAULT_DRINKING_RULES,
-    unit,
-    kind,
-  );
+function drinkAmount(rules, unit, quantity, kind, recipient) {
+  const price = drinkPrice(rules, unit, kind);
   assert(price !== null, "That drink option is off.");
-  const amount = quantity * price;
   assert(
     Number.isSafeInteger(quantity) &&
       quantity > 0 &&
-      Number.isSafeInteger(amount) &&
       (unit !== "finish" || quantity === 1),
     "Enter a valid whole number.",
   );
+  const amount =
+    kind === "offer"
+      ? drinkOfferCost(rules, unit, quantity, recipient)
+      : quantity * price;
+  assert(Number.isSafeInteger(amount), "That drink amount is too large.");
   return amount;
 }
 
-export function requestDrink(s, id, { kind, unit, quantity, to = null }) {
+export function requestDrink(
+  s,
+  id,
+  { kind, unit, quantity, to = null, quotedCost },
+) {
   assert(s.config.drinkingMode, "Drinking Mode is off.");
   betting(s);
   const player = drinkPlayer(s, id);
   assert(kind === "credit" || kind === "offer", "Unknown drink action.");
-  const amount = drinkAmount(s, unit, quantity, kind);
+  const rules = s.config.drinkingRules ?? DEFAULT_DRINKING_RULES;
   const requests = (s.drinkRequests ??= []);
   const pending = requests.some(
     (request) => request.from === id && request.kind === kind,
   );
+  let amount;
   if (kind === "credit") {
+    amount = drinkAmount(rules, unit, quantity, kind);
     assert(!player.bot, "Bots earn chips from simulated drinks.");
     assert(!pending, "You already have a pending top-up.");
     assert(to === null, "Top-ups can be verified by any other player.");
     const bot = drinkVerificationBot(s.players);
     if (bot) {
-      verifyDrinkTopUp(s, player, bot, amount);
+      verifyDrinkTopUp(s, player, bot, amount, unit);
       return;
     }
     assert(
@@ -1093,12 +1107,29 @@ export function requestDrink(s, id, { kind, unit, quantity, to = null }) {
     assert(!pending, "Your last drink assignment is still open.");
     assert(to !== id, "Choose someone else for the drink assignment.");
     const recipient = drinkPlayer(s, to);
+    amount = drinkAmount(rules, unit, quantity, kind, recipient);
+    // Older phones displayed a flat price. Allow it only when it still matches.
+    const shownCost =
+      quotedCost === null
+        ? quantity * drinkPrice(rules, unit, "offer")
+        : quotedCost;
+    assert(
+      shownCost === undefined || shownCost === amount,
+      "That drink price changed. Check the new total and try again.",
+    );
     assert(
       amount <= player.bank,
       "Drink assignments must fit your available chips.",
     );
     player.bank -= amount;
     player.betPreview = null;
+    if (rules.offerEscalationEnabled !== false) {
+      recipient.drinkOfferCounts ??= {};
+      recipient.drinkOfferCounts[unit] = Math.min(
+        Number.MAX_SAFE_INTEGER,
+        offeredDrinkCount(recipient, unit) + quantity,
+      );
+    }
     rememberDrinkAssignment(s, player, recipient, quantity);
     recordChipChange(s, player, "Assigned a drink");
     log(
@@ -1134,13 +1165,18 @@ function creditDrink(s, player, amount, event) {
   recordChipChange(s, player, event);
 }
 
-function verifyDrinkTopUp(s, player, verifier, amount) {
+function resetDrinkOfferCount(player, unit) {
+  if (player.drinkOfferCounts) delete player.drinkOfferCounts[unit];
+}
+
+function verifyDrinkTopUp(s, player, verifier, amount, unit) {
   creditDrink(
     s,
     player,
     amount,
     verifier.bot ? "Automatic drink top-up" : "Verified chip top-up",
   );
+  resetDrinkOfferCount(player, unit);
   log(
     s,
     `${verifier.name} ${verifier.bot ? "automatically approved" : "verified"} ${money(amount)} in chips for ${player.name}.`,
@@ -1179,7 +1215,7 @@ export function resolvePendingBotDrinks(s) {
         (player) => player.id === request.from && !player.bot,
       );
       if (!sender || !canCreditDrink(sender, request.amount)) return true;
-      verifyDrinkTopUp(s, sender, bot, request.amount);
+      verifyDrinkTopUp(s, sender, bot, request.amount, request.unit);
       return false;
     }
     if (request.kind !== "offer") return true;
@@ -1197,8 +1233,10 @@ export function simulateBotDrink(s, id, unit, quantity) {
   betting(s);
   const bot = drinkPlayer(s, id);
   assert(bot.bot, "Only bots can take simulated drinks.");
-  const amount = drinkAmount(s, unit, quantity, "credit");
+  const rules = s.config.drinkingRules ?? DEFAULT_DRINKING_RULES;
+  const amount = drinkAmount(rules, unit, quantity, "credit");
   creditDrink(s, bot, amount, "Simulated drink top-up");
+  resetDrinkOfferCount(bot, unit);
   recordBotDrink(bot, unit, quantity);
   log(
     s,
@@ -1231,7 +1269,7 @@ export function respondToDrink(s, id, requestId, response) {
     if (response === "accept") {
       const sender = drinkPlayer(s, from);
       assert(!sender.bot, "Bots earn chips from simulated drinks.");
-      verifyDrinkTopUp(s, sender, responder, amount);
+      verifyDrinkTopUp(s, sender, responder, amount, unit);
     }
   }
   s.drinkRequests.splice(index, 1);

@@ -74,6 +74,7 @@ test("a costly seven-out is blamed on the shooter rather than the next player", 
 test("repeated drinks turn bots against human and bot senders", () => {
   const { state, host, bot, rival } = table();
   for (const sender of [host, rival]) {
+    game.adjustBankroll(state, host.id, sender.id, 40000);
     const before = targetCount(state, bot, sender);
     sendDrink(state, sender, bot);
     const one = targetCount(state, bot, sender);

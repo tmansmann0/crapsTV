@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as game from "../src/game.js";
-import { DEFAULT_DRINKING_RULES } from "../src/drinking-mode.js";
+import {
+  DEFAULT_DRINKING_RULES,
+  drinkOfferCost,
+  drinkOfferLimit,
+} from "../src/drinking-mode.js";
+import { captureRoomSave, readRoomSave } from "../src/room-save.js";
 import { RoomHub } from "../src/hub.js";
 
 function table(rules = DEFAULT_DRINKING_RULES) {
@@ -109,6 +114,137 @@ test("host pricing, finish option, and markups apply to the correct transactions
   assert.throws(() => offer("sip", 1), /available chips/);
   assert.equal(host.bank, 420);
   assert.equal(state.drinkRequests.length, 0);
+});
+
+test("assignment prices escalate for everyone, one drink type and recipient at a time", () => {
+  const { state, host, guest, observer } = table();
+  const rules = state.config.drinkingRules;
+  const price = (unit, recipient = guest) =>
+    drinkOfferCost(rules, unit, 1, recipient);
+  for (const sender of [host, observer])
+    game.adjustBankroll(state, host.id, sender.id, 100000);
+  assert.equal(rules.offerEscalationEnabled, true);
+  assert.equal(price("shot"), 12500);
+  game.requestDrink(state, host.id, {
+    kind: "offer",
+    unit: "shot",
+    quantity: 2,
+    to: guest.id,
+    quotedCost: 37500,
+  });
+  assert.equal(host.bank, 62500);
+  assert.equal(state.drinkRequests[0].amount, 37500);
+  assert.equal(price("shot"), 50000);
+  assert.equal(price("sip"), 625);
+  assert.equal(price("shot", observer), 12500);
+  assert.equal(drinkOfferLimit(rules, "shot", 149999, guest), 1);
+
+  const send = (amount) =>
+    game.requestDrink(state, observer.id, {
+      kind: "offer",
+      unit: "shot",
+      quantity: 1,
+      to: guest.id,
+      quotedCost: amount,
+    });
+  assert.throws(() => send(12500), /price changed/);
+  assert.throws(() => send(null), /price changed/);
+  assert.equal(observer.bank, 100000);
+  send(50000);
+  assert.equal(observer.bank, 50000);
+  game.respondToDrink(state, guest.id, state.drinkRequests[0].id, "complete");
+  assert.equal(price("shot"), 100000);
+
+  const unrelated = requestCredit(state, guest, "sip", 1);
+  game.respondToDrink(state, host.id, unrelated, "accept");
+  assert.equal(price("shot"), 100000);
+  const declined = requestCredit(state, guest, "shot", 1);
+  assert.equal(price("shot"), 100000);
+  game.respondToDrink(state, host.id, declined, "decline");
+  assert.equal(price("shot"), 100000);
+  game.adjustBankroll(state, host.id, guest.id, 10000);
+  assert.equal(price("shot"), 100000);
+
+  const saved = captureRoomSave(state, new Map([["test", host.id]]), []);
+  const resumed = readRoomSave(JSON.stringify(saved)).state;
+  assert.equal(price("shot", resumed.players[1]), 100000);
+
+  const verified = requestCredit(state, guest, "shot", 1);
+  game.respondToDrink(state, observer.id, verified, "accept");
+  assert.equal(price("shot"), 12500);
+  assert.equal(guest.buyIn, 10500);
+});
+
+test("the host can change the escalator and turn it off between rolls", () => {
+  const { state, host, guest } = table();
+  game.adjustBankroll(state, host.id, host.id, 10000);
+  const send = () => {
+    game.requestDrink(state, host.id, {
+      kind: "offer",
+      unit: "sip",
+      quantity: 2,
+      to: guest.id,
+    });
+    const { id, amount } = state.drinkRequests[0];
+    game.respondToDrink(state, guest.id, id, "complete");
+    return amount;
+  };
+  assert.throws(
+    () => game.setDrinkingRules(state, guest.id, DEFAULT_DRINKING_RULES),
+    /table host/,
+  );
+  assert.throws(
+    () =>
+      game.setDrinkingRules(state, host.id, {
+        ...DEFAULT_DRINKING_RULES,
+        offerEscalationMultiplier: 100,
+      }),
+    /escalation multiplier/,
+  );
+  game.setDrinkingRules(state, host.id, {
+    ...DEFAULT_DRINKING_RULES,
+    offerEscalationMultiplier: 150,
+  });
+  assert.equal(send(), 1563); // 625 + round(625 × 1.5)
+  game.setDrinkingRules(state, host.id, {
+    ...state.config.drinkingRules,
+    offerEscalationEnabled: false,
+  });
+  assert.equal(send(), 1250);
+  assert.equal(guest.drinkOfferCounts.sip, 2);
+  assert.equal(
+    drinkOfferCost(
+      DEFAULT_DRINKING_RULES,
+      "sip",
+      Number.MAX_SAFE_INTEGER,
+      guest,
+    ),
+    null,
+  );
+});
+
+test("automatic top-ups reset escalation for humans and bots", () => {
+  const { state, host, guest } = table();
+  const bot = game.addBot(state, host.id, { name: "Dealer bot" });
+  const rules = state.config.drinkingRules;
+  game.adjustBankroll(state, host.id, host.id, 5000);
+  for (const recipient of [bot, guest]) {
+    game.requestDrink(state, host.id, {
+      kind: "offer",
+      unit: "sip",
+      quantity: 1,
+      to: recipient.id,
+    });
+    assert.equal(drinkOfferCost(rules, "sip", 1, recipient), 1250);
+  }
+  game.simulateBotDrink(state, bot.id, "sip", 1);
+  game.requestDrink(state, guest.id, {
+    kind: "credit",
+    unit: "sip",
+    quantity: 1,
+  });
+  assert.equal(drinkOfferCost(rules, "sip", 1, bot), 625);
+  assert.equal(drinkOfferCost(rules, "sip", 1, guest), 625);
 });
 
 test("switching a lobby to Drinking Mode keeps bot seats with zero starting chips", () => {

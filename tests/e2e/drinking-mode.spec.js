@@ -42,6 +42,12 @@ test("two phones verify top-ups and complete a required drink assignment", async
     await expect(host.getByLabel("Drink assignment markup (%)")).toHaveValue(
       "25",
     );
+    await expect(
+      host.getByLabel("Escalate drink assignment prices"),
+    ).toBeChecked();
+    await expect(host.getByLabel("Price multiplier per drink")).toHaveValue(
+      "2",
+    );
     await expect(host.getByLabel(/Enable.*Finish drink/)).not.toBeChecked();
     await expect(host.getByLabel("Finish drink value ($)")).toHaveCount(0);
     await host.getByLabel("Sip value ($)").fill("6");
@@ -106,6 +112,7 @@ test("two phones verify top-ups and complete a required drink assignment", async
     await expect(offer.getByText(/awaiting completion/)).toHaveCount(0);
     expect(alice.bank).toBe(500);
     expect(hub.state.drinkRequests).toHaveLength(0);
+    await expect(offer.locator("option[value=shot]")).toHaveText("Shot · $50");
 
     const guestTopUp = guest.locator(".pg-drink-card").filter({
       has: guest.getByRole("heading", { name: "Add chips" }),
@@ -117,6 +124,14 @@ test("two phones verify top-ups and complete a required drink assignment", async
       rules: { ...hub.state.config.drinkingRules, finishEnabled: false },
     });
     await expect(guestDrink).toHaveValue("sip");
+    await guestDrink.selectOption("shot");
+    await guestTopUp
+      .getByRole("button", { name: /Request verification/ })
+      .click();
+    await expect(offer.locator("option[value=shot]")).toHaveText("Shot · $50");
+    await host.getByRole("button", { name: "Verify top-up" }).click();
+    await expect(offer.locator("option[value=shot]")).toHaveText("Shot · $25");
+    await guestDrink.selectOption("sip");
     await expect(guestTopUp.getByLabel("Quantity")).toBeVisible();
     await expect(
       guestTopUp.getByRole("button", { name: /Request verification/ }),
