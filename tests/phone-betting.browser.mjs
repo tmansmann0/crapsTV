@@ -140,7 +140,26 @@ try {
     // All 21 unique pairs are reachable through actual die-face controls.
     await page.evaluate(() => window.bettingFixture.reset());
     await more();
-    await page.getByRole("button", { name: "Hop pairs", exact: true }).click();
+    const categories = page.getByRole("group", { name: "More bet categories" });
+    await categories.getByRole("button", { name: "Buy / Lay" }).click();
+    await tile("buy-6").click();
+    for (const control of [
+      page.locator(".pg-tray"),
+      page.locator(".pg-place"),
+      mode,
+      categories,
+      tile("buy-6"),
+      tile("lay-10"),
+    ]) {
+      const bounds = await control.boundingBox();
+      assert(bounds.x >= 0 && bounds.x + bounds.width <= width);
+    }
+    const bigNumbers = categories.getByRole("button", { name: "Big numbers" });
+    await expect(bigNumbers).not.toBeInViewport();
+    await bigNumbers.click();
+    assert(await categories.evaluate((element) => element.scrollLeft > 0));
+    await expect(tile("big-8")).toBeInViewport();
+    await categories.getByRole("button", { name: "Hop pairs" }).click();
     let pairs = 0;
     for (let a = 1; a <= 6; a++)
       for (let b = a; b <= 6; b++) {

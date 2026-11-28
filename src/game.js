@@ -43,8 +43,10 @@ import {
   canPassDice,
   houseRuleAccess,
   houseRuleOffer,
+  houseRulePurchaseIssue,
   isHouseRuleForSale,
   newHouseHand,
+  useTableHouseRulePass,
   validHouseRuleValue,
 } from "./house-rules.js";
 import {
@@ -826,12 +828,15 @@ export function buyHouseRule(s, id, rule, quote) {
     player.bank >= terms.price,
     "You don’t have enough chips for this rule.",
   );
+  const issue = houseRulePurchaseIssue(rule, terms.target, value);
+  assert(!issue, issue);
   player.bank -= terms.price;
   player.houseRulePasses ??= {};
   player.houseRulePasses[rule] = {
     ...terms,
     value,
-    expiresAfterRoll: completedRolls + terms.rolls,
+    purchasedAtRoll: completedRolls,
+    remainingUses: terms.rolls,
   };
   log(
     s,
@@ -1378,6 +1383,7 @@ function settledThrow(options) {
 }
 
 const secondWindThrows = new WeakMap();
+const silentSecondWinds = new WeakSet();
 export function applySecondWind(flight) {
   if (!flight.houseRuleAttempt?.hit) return flight;
   const replacement = settledThrow(secondWindThrows.get(flight));
@@ -1432,6 +1438,7 @@ export function beginRoll(
         timeline = settledThrow(options);
         assert(timeline, "The dice did not settle. Please throw again.");
         if (announce) timeline.secondWind = true;
+        else silentSecondWinds.add(timeline);
       }
       if (announce) timeline.houseRuleAttempt = attempt;
     }
@@ -1612,7 +1619,8 @@ export function finishRoll(
             (attempt = checkRule("hardPoint"))
           ) {
             multiplier = attempt.value / 100;
-            recordHit(attempt);
+            if (Math.floor(b.amount * multiplier + 1e-7) > b.amount)
+              recordHit(attempt);
           } else if (
             result === "win" &&
             !oldPoint &&
@@ -1620,7 +1628,8 @@ export function finishRoll(
             (attempt = checkRule("luckySeven"))
           ) {
             multiplier = attempt.value / 100;
-            recordHit(attempt);
+            if (Math.floor(b.amount * multiplier + 1e-7) > b.amount)
+              recordHit(attempt);
           } else if (
             result === "lose" &&
             !oldPoint &&
@@ -1629,7 +1638,7 @@ export function finishRoll(
             (attempt = checkRule("crapsCashback"))
           ) {
             cashback = Math.floor((b.amount * attempt.value) / 100);
-            recordHit(attempt);
+            if (cashback > 0) recordHit(attempt);
           }
         }
         settleBet(b, result, multiplier, false, cashback);
@@ -1802,6 +1811,8 @@ export function finishRoll(
     at: Date.now(),
   };
   if (preview) return s.lastRoll;
+  for (const rule of triggered) useTableHouseRulePass(s, rule);
+  if (silentSecondWinds.has(s.throw)) useTableHouseRulePass(s, "secondWind");
   s.lastRoll.presentation = planOutcomeTour(s, {
     sources: presentationSources,
   });
@@ -1812,6 +1823,10 @@ export function finishRoll(
 }
 export function passDice(s, id) {
   assert(canPassDice(s, id), "You can pass the dice after making a point.");
+  // Only charge the pass that was active when this handoff was earned.
+  const pass = activeTableHouseRulePass(s, "passTheDice");
+  if (pass && pass.purchasedAtRoll < s.lastRoll.index)
+    useTableHouseRulePass(s, "passTheDice");
   rotateShooter(s);
   s.aim = null;
   openBettingWindow(s);

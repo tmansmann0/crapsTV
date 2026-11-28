@@ -1,17 +1,20 @@
 export const HOUSE_RULES = {
   secondWind: {
+    defaultPrice: 5000,
     label: "Second Wind",
     detail: "An initial 7 can be rerolled once.",
     clip: "house-second-wind",
     setting: "secondWindTarget",
   },
   hardPoint: {
+    defaultPrice: 2000,
     label: "Hard Point",
     detail: "Making the point with doubles boosts the Pass Line payout.",
     clip: "house-hard-point",
     setting: "hardPointPayout",
   },
   hotHand: {
+    defaultPrice: 5000,
     label: "Hot Hand",
     detail:
       "On the shooter’s third made point, players ahead on that roll earn extra profit.",
@@ -19,6 +22,7 @@ export const HOUSE_RULES = {
     setting: "hotHandBonus",
   },
   crapsCashback: {
+    defaultPrice: 2000,
     label: "Craps Cashback",
     detail:
       "In Classic, the Pass Line gets a refund on a come-out 2, 3, or 12.",
@@ -26,18 +30,21 @@ export const HOUSE_RULES = {
     setting: "crapsCashbackPercent",
   },
   luckySeven: {
+    defaultPrice: 5000,
     label: "Lucky Seven",
     detail: "A come-out 7 boosts the Pass Line payout.",
     clip: "house-lucky-seven",
     setting: "luckySevenPayout",
   },
   passTheDice: {
+    defaultPrice: 1000,
     label: "Pass the Dice",
     detail:
       "After making a point, the shooter can hand the dice to the next player.",
     clip: "house-pass-the-dice",
   },
   tableJackpot: {
+    defaultPrice: 25000,
     label: "Table Jackpot",
     detail:
       "Make three different points in one turn. Each player who won a Pass Line bet on those rolls gets the jackpot bonus.",
@@ -96,7 +103,7 @@ export const HOUSE_RULE_REVEAL_PAUSE_MS = 720;
 export const HOUSE_RULE_REVEAL_MS = 2000;
 export const HOUSE_RULE_OFFER_SETTINGS = {
   price: { label: "Price in chips ($)", min: 100, max: 100000000, scale: 100 },
-  rolls: { label: "Duration (table rolls)", min: 1, max: 100, scale: 1 },
+  rolls: { label: "Successful uses", min: 1, max: 100, scale: 1 },
   target: { label: "Trigger total", min: 1, max: 12, scale: 1 },
 };
 
@@ -189,10 +196,10 @@ export function houseRuleOffer(rules, rule) {
   return {
     price: validHouseRuleValue(HOUSE_RULE_OFFER_SETTINGS.price, offer?.price)
       ? offer.price
-      : 500,
+      : HOUSE_RULES[rule].defaultPrice,
     rolls: validHouseRuleValue(HOUSE_RULE_OFFER_SETTINGS.rolls, offer?.rolls)
       ? offer.rolls
-      : 5,
+      : 1,
     target,
   };
 }
@@ -205,55 +212,69 @@ export function isHouseRuleForSale(config, rule) {
   );
 }
 
-function activeHouseRulePass(player, rule, completedRolls) {
-  const pass = player?.houseRulePasses?.[rule];
-  return pass?.expiresAfterRoll > completedRolls ? pass : null;
+export function houseRulePurchaseIssue(rule, target, value) {
+  if (target === 1) return "The trigger is set to Never.";
+  if ((rule === "hardPoint" || rule === "luckySeven") && value === 100)
+    return "The payout is set to the standard rate.";
+  return null;
 }
 
 export function normalizeHouseRulePasses(saved, completedRolls) {
   return Object.fromEntries(
     Object.entries(HOUSE_RULES).flatMap(([rule, { setting }]) => {
-      const pass = activeHouseRulePass(
-        { houseRulePasses: saved },
-        rule,
-        completedRolls,
-      );
+      const pass = saved?.[rule];
       if (
         !pass ||
         !validHouseRuleValue(HOUSE_RULE_OFFER_SETTINGS.price, pass.price) ||
         !validHouseRuleValue(HOUSE_RULE_OFFER_SETTINGS.rolls, pass.rolls) ||
-        !Number.isSafeInteger(pass.expiresAfterRoll) ||
-        pass.expiresAfterRoll > completedRolls + pass.rolls ||
         (setting &&
           rule !== "secondWind" &&
           !validHouseRuleValue(HOUSE_RULE_SETTINGS[setting], pass.value))
       )
         return [];
       const target = houseRuleTarget(pass.target, pass.chance, null);
-      if (target === null) return [];
-      const { price, rolls, expiresAfterRoll } = pass;
+      if (target === null || houseRulePurchaseIssue(rule, target, pass.value))
+        return [];
+      const { price, rolls } = pass;
+      // Legacy passes expired on a table-roll deadline. Convert the unused
+      // portion at resume time, retaining the original purchase order.
+      const purchasedAtRoll =
+        pass.purchasedAtRoll ?? pass.expiresAfterRoll - rolls;
+      const remainingUses =
+        pass.remainingUses ?? pass.expiresAfterRoll - completedRolls;
+      if (
+        !Number.isSafeInteger(purchasedAtRoll) ||
+        purchasedAtRoll < 0 ||
+        purchasedAtRoll > completedRolls ||
+        !Number.isSafeInteger(remainingUses) ||
+        remainingUses < 1 ||
+        remainingUses > rolls
+      )
+        return [];
       const value = rule === "secondWind" ? target : pass.value;
-      return [[rule, { price, rolls, target, expiresAfterRoll, value }]];
+      return [
+        [rule, { price, rolls, target, purchasedAtRoll, remainingUses, value }],
+      ];
     }),
   );
 }
 
 export function activeTableHouseRulePass(state, rule) {
-  const completedRolls = state.rolls.length;
   let active = null;
   for (const player of state.players) {
-    const pass = activeHouseRulePass(player, rule, completedRolls);
-    if (!pass) continue;
-    // Older saves can contain overlapping purchases. Use the earlier terms
-    // until that pass expires, then use the next active pass.
+    const pass = player.houseRulePasses?.[rule];
     if (
-      !active ||
-      pass.expiresAfterRoll - pass.rolls <
-        active.expiresAfterRoll - active.rolls
+      pass?.remainingUses > 0 &&
+      (!active || pass.purchasedAtRoll < active.purchasedAtRoll)
     )
       active = pass;
   }
   return active;
+}
+
+export function useTableHouseRulePass(state, rule) {
+  const pass = activeTableHouseRulePass(state, rule);
+  if (pass) pass.remainingUses--;
 }
 
 export function houseRuleAccess(state, rule) {
