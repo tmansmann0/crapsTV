@@ -4,13 +4,17 @@ import express from "express";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { serveBuiltApp } from "../server/static-app.js";
+import { builtAppEntry, serveBuiltApp } from "../server/static-app.js";
 
 test("phone join routes work when the built app lives under a hidden user directory", async (t) => {
   const temporary = await mkdtemp(path.join(os.tmpdir(), "crapstv-static-"));
   const root = path.join(temporary, ".local", "crapstv");
   await mkdir(path.join(root, "dist/assets"), { recursive: true });
-  await writeFile(path.join(root, "dist/index.html"), "<title>crapsTV</title>");
+  await writeFile(
+    path.join(root, "dist/index.html"),
+    '<title>crapsTV</title><script type="module" crossorigin src="./assets/app.js"></script>',
+  );
+  assert.equal(builtAppEntry(root), "./assets/app.js");
   await writeFile(
     path.join(root, "dist/assets/app.js"),
     "export const ready=true;",

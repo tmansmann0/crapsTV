@@ -9,11 +9,13 @@ import { WebSocketServer } from "ws";
 import { RoomHub } from "../src/hub.js";
 import { createLocalDiscovery } from "./local-discovery.js";
 import { runtimeOptions } from "./runtime-options.js";
-import { serveBuiltApp } from "./static-app.js";
+import { builtAppEntry, serveBuiltApp } from "./static-app.js";
 import { desktopSavePath, fileRoomSave } from "./room-save-file.js";
 import { DesktopJukebox, nativeMusic } from "./desktop-jukebox.js";
 const { kiosk } = runtimeOptions();
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const dev = process.argv.includes("--dev");
+const appEntry = dev ? undefined : builtAppEntry(root);
 const port = Number(process.env.PORT || 3000),
   app = express(),
   server = createServer(app);
@@ -81,10 +83,15 @@ wss.on("connection", (ws, req) => {
     !!address &&
     (address === req.socket.localAddress ||
       ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address));
+  let initialSnapshot = true;
   hub.connect(
     id,
     (message) => {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
+      if (ws.readyState !== ws.OPEN) return;
+      if (initialSnapshot && message.type === "state") {
+        initialSnapshot = false;
+        ws.send(JSON.stringify({ ...message, appEntry }));
+      } else ws.send(JSON.stringify(message));
     },
     { localDisplay },
   );
@@ -144,7 +151,7 @@ try {
     server.listen(port, "0.0.0.0", resolve);
   });
   const local = await discovery.start();
-  if (process.argv.includes("--dev")) {
+  if (dev) {
     const { createServer } = await import("vite");
     const vite = await createServer({
       root,

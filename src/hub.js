@@ -12,9 +12,11 @@ import {
   simulateChanceDrop,
 } from "./house-rule-suspension.js";
 import {
+  HOUSE_RULES,
   HOUSE_RULE_INTRO_MS,
   HOUSE_RULE_REVEAL_MS,
   HOUSE_RULE_REVEAL_PAUSE_MS,
+  houseRuleAccess,
 } from "./house-rules.js";
 import { planBotActions } from "./bot-strategies.js";
 import { DEFAULT_BOT_ROLL_DELAY_SECONDS } from "./betting-window.js";
@@ -456,8 +458,13 @@ export class RoomHub {
         )
           return;
         const chanceRolls = new Map();
+        const announceSettlement =
+          state.config.houseRules?.announce &&
+          Object.keys(HOUSE_RULES).some(
+            (rule) => rule !== "secondWind" && houseRuleAccess(state, rule),
+          );
         const settle = () => {
-          if (state.config.houseRules?.announce) {
+          if (announceSettlement) {
             const preview = game.finishRoll(game.snapshot(state), undefined, {
               chanceRolls,
               preview: true,

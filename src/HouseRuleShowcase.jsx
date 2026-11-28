@@ -9,7 +9,7 @@ import HouseRuleArt from "./HouseRuleArt.jsx";
 import HouseRuleChanceArt from "./HouseRuleChanceArt.jsx";
 import "./house-rule-showcase.css";
 
-// Hold each reveal through the end of its bundled sound accent and voice.
+// Give each reveal enough time for its artwork and explanation.
 const showcaseDuration = {
   secondWind: 3700,
   hardPoint: 4500,
@@ -19,7 +19,7 @@ const showcaseDuration = {
   passTheDice: 3650,
   tableJackpot: 4700,
 };
-const speakerCopy = {
+const explanation = {
   secondWind: () =>
     "The first roll was a 7. Second Wind gives the shooter one reroll.",
   hardPoint: (value) =>
@@ -144,7 +144,7 @@ export default function HouseRuleShowcase({ rule, value, playerName }) {
         <h2>{label}</h2>
         <p>
           {playerName && <strong>{playerName} · </strong>}
-          {speakerCopy[rule](revealedValue)}
+          {explanation[rule](revealedValue)}
         </p>
       </div>
     </aside>

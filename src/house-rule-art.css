@@ -3,7 +3,7 @@
 .house-rule-art {
   --rule-accent: #edc677;
   position: relative;
-  width: min(90vw, 80vmin);
+  width: min(100%, 80vmin);
   aspect-ratio: 1.6;
   margin-bottom: clamp(8px, 1.6vmin, 30px);
   pointer-events: none;

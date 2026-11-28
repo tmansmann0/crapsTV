@@ -6,6 +6,7 @@
   z-index: 12;
   inset: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: clamp(16px, 4.5vmin, 90px);
   overflow: hidden;
@@ -72,6 +73,7 @@
 }
 .house-rule-showcase-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   width: min(100%, 1400px);
   text-align: center;

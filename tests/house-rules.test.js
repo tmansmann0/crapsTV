@@ -51,6 +51,7 @@ test("Second Wind starts off and is a host-only rule that survives setup and sav
   const { state, host } = table();
   const guest = game.join(state, "Guest");
   assert.deepEqual(state.config.houseRules, DEFAULT_HOUSE_RULES);
+  assert.equal(state.config.houseRules.announce, true);
   assert.equal(state.config.houseRules.secondWindTarget, 5);
   assert.throws(
     () => game.setHouseRule(state, guest.id, "secondWind", true),
@@ -421,6 +422,7 @@ test("a purchased rule keeps its uses through nonqualifying rolls and missed che
   const { state, host } = table();
   const guest = game.join(state, "Guest");
   const rule = "luckySeven";
+  game.setHouseRule(state, host.id, "announce", false);
   game.setHouseRule(state, host.id, rule, "purchase");
   game.setHouseRuleOffer(state, host.id, rule, {
     price: 500,
@@ -478,6 +480,8 @@ test("a purchased rule keeps its uses through nonqualifying rolls and missed che
   assert.equal(result.houseRuleAttempts.length, 1);
   assert.equal(remaining(), 0);
   assert.equal(draws.length, 0);
+  game.buyHouseRule(state, guest.id, rule, quote(state, rule));
+  assert.equal(remaining(), 1);
 });
 
 test("paid rules cover the table and keep their terms until expiry", () => {
@@ -555,6 +559,21 @@ test("paid rules cover the table and keep their terms until expiry", () => {
     assert.equal(result.index, next);
     assert.equal(result.events[0].delta, expected);
   }
+});
+
+test("saved tables preserve a host's explicit announcement preference", () => {
+  const { state, host } = table();
+  game.setHouseRule(state, host.id, "announce", false);
+  const saved = captureRoomSave(state, new Map([["host", host.id]]), []);
+  assert.equal(
+    readRoomSave(JSON.stringify(saved)).state.config.houseRules.announce,
+    false,
+  );
+  delete saved.state.config.houseRules.announce;
+  assert.equal(
+    readRoomSave(JSON.stringify(saved)).state.config.houseRules.announce,
+    true,
+  );
 });
 
 test("a legacy pass with no possible benefit cannot block new purchases after resume", () => {
@@ -907,6 +926,7 @@ for (const [launchSeed, hit] of [
 test("a silent Second Wind uses one charge for another shooter's successful reroll", (t) => {
   const { state, host } = table();
   const guest = game.join(state, "Guest");
+  game.setHouseRule(state, host.id, "announce", false);
   game.setHouseRule(state, host.id, "secondWind", "purchase");
   game.start(state, host.id);
   game.buyHouseRule(state, host.id, "secondWind", quote(state, "secondWind"));

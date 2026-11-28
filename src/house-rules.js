@@ -109,7 +109,7 @@ export const HOUSE_RULE_OFFER_SETTINGS = {
 
 export const DEFAULT_HOUSE_RULES = Object.freeze({
   ...Object.fromEntries(Object.keys(HOUSE_RULES).map((rule) => [rule, false])),
-  announce: false,
+  announce: true,
   ...Object.fromEntries(
     Object.entries(HOUSE_RULE_SETTINGS).map(([key, { defaultValue }]) => [
       key,
@@ -159,7 +159,10 @@ export function normalizeHouseRules(saved) {
         saved?.[rule] === "purchase" ? "purchase" : saved?.[rule] === true,
       ]),
     ),
-    announce: saved?.announce === true,
+    announce:
+      typeof saved?.announce === "boolean"
+        ? saved.announce
+        : DEFAULT_HOUSE_RULES.announce,
     ...(saved?.offers && {
       offers: Object.fromEntries(
         Object.keys(HOUSE_RULES)

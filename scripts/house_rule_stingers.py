@@ -1,4 +1,4 @@
-"""Original house-rule audio. Run directly to export the chance-roll cues."""
+"""Original house-rule audio. Run directly to export the rule stingers and tension cue."""
 
 import numpy as np
 
@@ -89,10 +89,13 @@ if __name__ == "__main__":
     import subprocess
 
     output = Path(__file__).resolve().parents[1] / "public" / "audio" / "table"
-    cue = chance_roll_tension()
-    normalized = cue * (0.64 / np.max(np.abs(cue)))
-    subprocess.run([
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-        "-f", "f32le", "-ar", "44100", "-ac", "1", "-i", "pipe:0",
-        "-c:a", "libmp3lame", "-b:a", "128k", str(output / "house-tension.mp3"),
-    ], input=normalized.astype("<f4").tobytes(), check=True)
+    rate = 44100
+    cues = {key: house_rule_stinger(key, rate) for key in TONES}
+    tension = chance_roll_tension(rate)
+    cues["house-tension"] = tension * (0.64 / np.max(np.abs(tension)))
+    for key, cue in cues.items():
+        subprocess.run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0",
+            "-c:a", "libmp3lame", "-b:a", "128k", str(output / f"{key}.mp3"),
+        ], input=cue.astype("<f4").tobytes(), check=True)

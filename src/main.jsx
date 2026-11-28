@@ -23,7 +23,6 @@ import {
 } from "lucide-react";
 import { routeInfo, controllerURL } from "./routes.js";
 import { DEFAULT_GRAPHICS, GRAPHICS_OPTIONS } from "./graphics-settings.js";
-import { HOUSE_RULES } from "./house-rules.js";
 import HouseRuleShowcase, {
   HouseRuleChanceShowcase,
   useHouseRuleShowcase,
@@ -126,16 +125,15 @@ function Brand() {
     </a>
   );
 }
-function useAnnouncer(state, enabled, houseEnabled, showcase) {
+function useAnnouncer(state, enabled, houseRuleVisible) {
   const manifest = useRef(null),
     last = useRef(null),
     lastLog = useRef(null),
     queue = useRef([]),
     playing = useRef(false),
     audio = useRef(null),
-    audioChannel = useRef(null),
-    latest = useRef({ enabled, houseEnabled });
-  latest.current = { enabled, houseEnabled };
+    canSpeak = useRef(false);
+  canSpeak.current = enabled && !houseRuleVisible;
   useEffect(() => {
     fetch(`${base}audio/manifest.json`)
       .then((r) => r.json())
@@ -149,17 +147,21 @@ function useAnnouncer(state, enabled, houseEnabled, showcase) {
     };
   }, []);
   function play() {
-    if (!manifest.current || playing.current || !queue.current.length) return;
+    if (
+      !canSpeak.current ||
+      !manifest.current ||
+      playing.current ||
+      !queue.current.length
+    )
+      return;
     const key = queue.current.shift(),
       entry = manifest.current?.[key];
-    const channel = key.startsWith("house-") ? "houseEnabled" : "enabled";
-    if (!entry || !latest.current[channel]) {
+    if (!entry) {
       play();
       return;
     }
     const a = new Audio(`${base}audio/${entry.file}`);
     audio.current = a;
-    audioChannel.current = channel;
     playing.current = true;
     a.onended = a.onerror = () => {
       playing.current = false;
@@ -178,31 +180,18 @@ function useAnnouncer(state, enabled, houseEnabled, showcase) {
       audio.current.pause();
     }
     audio.current = null;
-    audioChannel.current = null;
     playing.current = false;
   }
   useEffect(() => {
-    if (enabled) {
-      if (!showcase) {
-        queue.current.push("welcome");
-        play();
-      }
-    } else {
-      if (audioChannel.current === "enabled") stop();
-      queue.current = queue.current.filter((key) => key.startsWith("house-"));
-    }
+    if (!canSpeak.current) return;
+    queue.current.push("welcome");
+    play();
   }, [enabled]);
   useEffect(() => {
-    const clip = houseEnabled && showcase && HOUSE_RULES[showcase.rule]?.clip;
-    if (clip) {
-      stop();
-      queue.current = [clip];
-    } else {
-      if (audioChannel.current === "houseEnabled") stop();
-      queue.current = queue.current.filter((key) => !key.startsWith("house-"));
-    }
-    play();
-  }, [showcase, houseEnabled]);
+    if (canSpeak.current) return;
+    stop();
+    queue.current = [];
+  }, [enabled, houseRuleVisible]);
   useEffect(() => {
     if (!state) return;
     const signature = `${state.status}:${state.rolling ? "rolling" : state.lastRoll?.id || ""}`,
@@ -211,7 +200,7 @@ function useAnnouncer(state, enabled, houseEnabled, showcase) {
     const newest = state.log[0],
       priorLog = lastLog.current;
     lastLog.current = newest?.id;
-    if ((!enabled && !houseEnabled) || previous === null) return;
+    if (!canSpeak.current || previous === null) return;
     if (newest?.id !== priorLog) {
       const key = {
         "player-joined": "player-joined",
@@ -219,9 +208,9 @@ function useAnnouncer(state, enabled, houseEnabled, showcase) {
         reup: "re-up",
         "teach-mode": "teach-mode",
       }[newest?.type];
-      if (enabled && key) queue.current.push(key);
+      if (key) queue.current.push(key);
     }
-    if (enabled && !showcase && signature !== previous) {
+    if (signature !== previous) {
       if (state.rolling) queue.current.push("bets-locked");
       else if (state.status === "ended") queue.current.push("session-ended");
       else if (state.lastRoll) {
@@ -242,7 +231,7 @@ function useAnnouncer(state, enabled, houseEnabled, showcase) {
       } else if (state.status === "playing") queue.current.push("game-started");
     }
     play();
-  }, [state, enabled, houseEnabled, showcase]);
+  }, [state, enabled, houseRuleVisible]);
 }
 function App() {
   const route = useRef(routeInfo()).current;
@@ -540,9 +529,12 @@ function App() {
   useAnnouncer(
     state,
     sound && view === "tv",
-    announceHouseRules,
-    houseRulePrompt ? null : houseRuleShowcase,
+    Boolean(houseRulePrompt || houseRuleShowcase),
   );
+  const revealedHouseRule = houseRulePrompt ? null : houseRuleShowcase;
+  useEffect(() => {
+    if (revealedHouseRule) tableAudio.houseRuleReveal(revealedHouseRule.rule);
+  }, [tableAudio, revealedHouseRule]);
   useEffect(() => {
     if (houseRulePrompt)
       tableAudio.houseRuleRoll(

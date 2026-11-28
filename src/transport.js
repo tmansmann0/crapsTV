@@ -37,8 +37,12 @@ export async function detectLocal() {
   }
 }
 export function localTransport(onMessage, onStatus) {
+  const loadedEntry = document
+    .querySelector('script[type="module"][src]')
+    ?.getAttribute("src");
   let socket,
     closed = false,
+    ready = false,
     retry;
   const queue = [];
   function open() {
@@ -46,12 +50,28 @@ export function localTransport(onMessage, onStatus) {
     socket = new WebSocket(
       `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/socket`,
     );
-    socket.onopen = () => {
-      onStatus("connected");
-      while (queue.length) socket.send(JSON.stringify(queue.shift()));
+    socket.onmessage = (e) => {
+      if (closed) return;
+      const message = JSON.parse(e.data);
+      if (!ready && message.type === "state") {
+        if (
+          loadedEntry &&
+          message.appEntry &&
+          loadedEntry !== message.appEntry
+        ) {
+          closed = true;
+          socket.close();
+          location.reload();
+          return;
+        }
+        ready = true;
+        onStatus("connected");
+        while (queue.length) socket.send(JSON.stringify(queue.shift()));
+      }
+      onMessage(message);
     };
-    socket.onmessage = (e) => onMessage(JSON.parse(e.data));
     socket.onclose = () => {
+      ready = false;
       if (!closed) {
         onStatus("reconnecting");
         retry = setTimeout(open, 1500);
@@ -62,12 +82,13 @@ export function localTransport(onMessage, onStatus) {
   open();
   return {
     send(m) {
+      const connected = ready && socket.readyState === WebSocket.OPEN;
       if (
         m.type === "house-rule-motion" &&
-        (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 4096)
+        (!connected || socket.bufferedAmount > 4096)
       )
         return;
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(m));
+      if (connected) socket.send(JSON.stringify(m));
       else if (m.type === "join" || m.type === "watch") queue.push(m);
       else
         onMessage({
