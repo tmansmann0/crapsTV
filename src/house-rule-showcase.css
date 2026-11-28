@@ -2,6 +2,7 @@
   --rule-accent: #edc677;
   --rule-gold: #f2c55c;
   --rule-ivory: #fff4dc;
+  --rule-vertical-offset: 1.25vmin;
   position: absolute;
   z-index: 12;
   inset: 0;
@@ -72,6 +73,8 @@
   z-index: 13;
 }
 .house-rule-showcase-content {
+  position: relative;
+  top: var(--rule-vertical-offset);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;

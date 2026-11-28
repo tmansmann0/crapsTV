@@ -65,10 +65,13 @@ test("table audio updates are admin-only, validated and independent of other dis
     audio: { ambience: 0.5, music: "moil" },
   });
   game.setDisplaySettings(s, host.id, { audio: { effects: 0 } });
+  assert.equal(s.display.audio.houseRulesVolume, 0.75);
+  game.setDisplaySettings(s, host.id, { audio: { houseRulesVolume: 0.28 } });
   game.setDisplaySettings(s, host.id, { camera: "room" });
-  assert.equal(s.display.audioRevision, 2);
+  assert.equal(s.display.audioRevision, 3);
   assert.deepEqual(s.display.audio, {
     effects: 0,
+    houseRulesVolume: 0.28,
     ambience: 0.5,
     music: "moil",
     musicVolume: 0.4,
@@ -81,6 +84,7 @@ test("table audio updates are admin-only, validated and independent of other dis
     { effects: -1 },
     { ambience: 2 },
     { musicVolume: "loud" },
+    { houseRulesVolume: 1.1 },
     JSON.parse('{"__proto__":{"polluted":true}}'),
   ]) {
     assert.throws(() =>

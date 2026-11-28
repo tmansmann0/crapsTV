@@ -21,7 +21,7 @@ const showcaseDuration = {
 };
 const explanation = {
   secondWind: () =>
-    "The first roll was a 7. Second Wind gives the shooter one reroll.",
+    "The shooter sevened out. Second Wind gives them one reroll.",
   hardPoint: (value) =>
     `Doubles made the point. The Pass Line pays ${formatHouseRulePayout(value)}.`,
   hotHand: (value) =>
