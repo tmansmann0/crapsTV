@@ -218,6 +218,22 @@ try {
       path: `${root}/artifacts/phone-betting-bonus-${width}.png`,
     });
 
+    await page.evaluate(() => {
+      for (const dice of [
+        [1, 1],
+        [1, 2],
+        [2, 3],
+        [3, 3],
+      ])
+        window.bettingFixture.roll(dice);
+    });
+    await expect(tile("bonus-small").locator(".is-hit")).toHaveCount(0);
+    await expect(tile("bonus-all").locator(".is-hit")).toHaveCount(5);
+    await page
+      .getByRole("button", { name: "Bet $5 on All Small", exact: true })
+      .click();
+    await expect(tile("bonus-small")).toHaveAccessibleName(/your stake \$5/);
+
     // Distinct travelled Don't Come wagers remove only the chosen stored ID and attached odds.
     await page.evaluate(() => {
       const f = window.bettingFixture;

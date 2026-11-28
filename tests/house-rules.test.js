@@ -407,13 +407,13 @@ test("house rules have individual prices and include one successful use by defau
     }),
   );
   assert.deepEqual(defaults, {
-    secondWind: 5000,
-    hardPoint: 2000,
-    hotHand: 5000,
-    crapsCashback: 2000,
-    luckySeven: 5000,
-    passTheDice: 1000,
-    tableJackpot: 25000,
+    secondWind: 50000,
+    hardPoint: 20000,
+    hotHand: 50000,
+    crapsCashback: 20000,
+    luckySeven: 50000,
+    passTheDice: 10000,
+    tableJackpot: 250000,
   });
 });
 

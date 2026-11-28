@@ -774,8 +774,8 @@ function MoreBets({ extra, tile }) {
         )}
         {active === "Bonus bets" && (
           <p>
-            Every marked number before any 7. Entry before the first roll or
-            after a 7; locks after the first roll.
+            Roll every marked number before a 7. Bet again when that set
+            completes. Each bet locks after its first roll.
           </p>
         )}
         <div className="pg-more-grid">

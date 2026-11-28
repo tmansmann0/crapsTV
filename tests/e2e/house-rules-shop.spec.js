@@ -34,6 +34,7 @@ test("players can scroll to buy an upgrade for the whole table", async ({
     for (const rule of Object.keys(HOUSE_RULES)) {
       hub.receive("Alex", { type: "house-rule", rule, value: "purchase" });
     }
+    await page.getByLabel("Starting chips ($)").fill("5000");
     await start.click();
     await guest.getByRole("tab", { name: "House Rules" }).click();
     const guestShop = guest.getByRole("region", { name: "House Rules" });
@@ -63,6 +64,9 @@ test("players can scroll to buy an upgrade for the whole table", async ({
     const [buyer, other] = hub.state.players;
     const bank = buyer.bank;
     const guestBank = other.bank;
+    await expect(lastOffer).toHaveAccessibleName(
+      "Buy Table Jackpot for $2,500 in chips",
+    );
     await lastOffer.click();
     await expect(shop.getByText("Active", { exact: true })).toBeVisible();
     await expect(
@@ -74,7 +78,7 @@ test("players can scroll to buy an upgrade for the whole table", async ({
     await expect(
       guestJackpot.getByRole("button", { name: /^Buy/ }),
     ).toHaveCount(0);
-    expect(buyer.bank).toBe(bank - 25000);
+    expect(buyer.bank).toBe(bank - 250000);
     expect(other.bank).toBe(guestBank);
   } finally {
     await guest.close();

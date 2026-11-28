@@ -1,20 +1,20 @@
 export const HOUSE_RULES = {
   secondWind: {
-    defaultPrice: 5000,
+    defaultPrice: 50000,
     label: "Second Wind",
     detail: "An initial 7 can be rerolled once.",
     clip: "house-second-wind",
     setting: "secondWindTarget",
   },
   hardPoint: {
-    defaultPrice: 2000,
+    defaultPrice: 20000,
     label: "Hard Point",
     detail: "Making the point with doubles boosts the Pass Line payout.",
     clip: "house-hard-point",
     setting: "hardPointPayout",
   },
   hotHand: {
-    defaultPrice: 5000,
+    defaultPrice: 50000,
     label: "Hot Hand",
     detail:
       "On the shooter’s third made point, players ahead on that roll earn extra profit.",
@@ -22,7 +22,7 @@ export const HOUSE_RULES = {
     setting: "hotHandBonus",
   },
   crapsCashback: {
-    defaultPrice: 2000,
+    defaultPrice: 20000,
     label: "Craps Cashback",
     detail:
       "In Classic, the Pass Line gets a refund on a come-out 2, 3, or 12.",
@@ -30,21 +30,21 @@ export const HOUSE_RULES = {
     setting: "crapsCashbackPercent",
   },
   luckySeven: {
-    defaultPrice: 5000,
+    defaultPrice: 50000,
     label: "Lucky Seven",
     detail: "A come-out 7 boosts the Pass Line payout.",
     clip: "house-lucky-seven",
     setting: "luckySevenPayout",
   },
   passTheDice: {
-    defaultPrice: 1000,
+    defaultPrice: 10000,
     label: "Pass the Dice",
     detail:
       "After making a point, the shooter can hand the dice to the next player.",
     clip: "house-pass-the-dice",
   },
   tableJackpot: {
-    defaultPrice: 25000,
+    defaultPrice: 250000,
     label: "Table Jackpot",
     detail:
       "Make three different points in one turn. Each player who won a Pass Line bet on those rolls gets the jackpot bonus.",
