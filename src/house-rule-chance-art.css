@@ -65,6 +65,7 @@
   position: absolute;
   inset: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   justify-items: center;
   padding: 6.5vmin 6vmin 5.5vmin;
@@ -165,7 +166,7 @@
   z-index: 3;
   display: grid;
   justify-items: center;
-  max-width: 92vw;
+  max-width: 100%;
 }
 .hrc-eyebrow {
   display: flex;
@@ -236,7 +237,7 @@
 .hrc-stage {
   position: relative;
   z-index: 2;
-  width: 100vw;
+  width: 100%;
   min-height: 34vmin;
 }
 .hrc-fx {
@@ -353,10 +354,10 @@
 .hrc-stamp {
   position: absolute;
   z-index: 5;
-  left: calc(50% + 41vmin);
-  bottom: calc(9vmin + var(--die) * 0.32);
-  transform: rotate(-7deg);
-  transform-origin: 0 50%;
+  inset-inline: 0;
+  bottom: 4.5vmin;
+  display: grid;
+  justify-items: center;
 }
 .hrc-stamp span {
   position: relative;
@@ -364,23 +365,13 @@
   padding: 0.04em 0.34em 0.06em;
   border: 0.65vmin solid currentColor;
   border-radius: 1.6vmin;
-  font-size: 9vmin;
+  font-size: 6vmin;
   font-weight: 900;
   line-height: 1;
   letter-spacing: 0.06em;
   background: #0a2219e0;
   animation: hrc-stamp 400ms calc(var(--reveal-delay) + 140ms)
     cubic-bezier(0.5, 0, 0.4, 1.4) both;
-}
-@media (max-aspect-ratio: 4/3) {
-  .hrc-stamp {
-    right: 6vmin;
-    bottom: 43vmin;
-    left: auto;
-  }
-  .hrc-stamp span {
-    font-size: 6vmin;
-  }
 }
 .is-hit .hrc-stamp span {
   color: #ffd970;
@@ -443,10 +434,11 @@
   position: relative;
   z-index: 3;
   display: grid;
-  grid-template-columns: 20vmin minmax(0, 64vmin) 20vmin;
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3.2fr) minmax(0, 1fr);
   gap: 4vmin;
   align-items: center;
-  max-width: 94vw;
+  width: min(100%, 120vmin);
   padding: 1.6vmin 4vmin;
   border: 0.22vmin solid color-mix(in srgb, var(--gold) 45%, transparent);
   border-radius: 3vmin;
@@ -847,20 +839,20 @@
 }
 .hrc-seat {
   position: absolute;
-  left: calc(50% - 38vw);
-  bottom: 1vmin;
-  display: grid;
-  justify-items: center;
-  gap: 1vmin;
-  width: 24vmin;
-  transform: translateX(-50%);
+  inset-inline: 0;
+  bottom: 0.6vmin;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8vmin;
   animation: hrc-rise 360ms 60ms ease-out both;
 }
 .hrc-seat-figure {
   position: relative;
-  width: 11vmin;
-  height: 11vmin;
-  border: 0.5vmin solid var(--a);
+  flex: none;
+  width: 3.2vmin;
+  height: 3.2vmin;
+  border: 0.22vmin solid var(--a);
   border-radius: 50%;
   background:
     radial-gradient(circle at 50% 38%, #fff2d0 0 19%, transparent 20%),
@@ -873,7 +865,7 @@
   box-shadow: 0 0 3vmin color-mix(in srgb, var(--a) 45%, transparent);
 }
 .hrc-seat span {
-  max-width: 100%;
+  max-width: 55vw;
   padding: 0.35em 0.9em;
   overflow: hidden;
   border: 0.22vmin solid var(--a);

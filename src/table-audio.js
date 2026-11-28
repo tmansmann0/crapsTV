@@ -3,6 +3,8 @@ import {
   normalizeTableAudio,
 } from "./table-audio-settings.js";
 
+import { HOUSE_RULES } from "./house-rules.js";
+
 const ROOT = `${import.meta.env.BASE_URL}audio/table/`;
 const STORAGE_KEY = "crapstv.table-audio";
 
@@ -18,6 +20,9 @@ const clips = {
   chips: ["chips-1", "chips-2"],
   lay: ["chip-lay-1", "chip-lay-2"],
   shuffle: ["chip-shuffle-1", "chip-shuffle-2"],
+  ...Object.fromEntries(
+    Object.values(HOUSE_RULES).map(({ clip }) => [clip, [clip]]),
+  ),
 };
 const freshImpactMs = 150;
 const unit = (n) => Math.max(0, Math.min(1, n));
@@ -264,7 +269,7 @@ export function createTableAudio() {
       return;
     if (phase === "entering") {
       const now = context.currentTime;
-      if (!play("thunder", 0.75, 0, now)) play("rail", 0.48, 0, now);
+      if (!play("thunder", 0.62, 0, now)) play("rail", 0.48, 0, now);
     } else if (flight) {
       const now = context.currentTime;
       flight.hops.forEach(({ contacts }, index) => {
@@ -285,6 +290,13 @@ export function createTableAudio() {
       if (!play(hit ? "cheer" : "groan", hit ? 0.72 : 0.63, 0, when))
         play(hit ? "chips" : "felt", 0.6, 0, when);
     }
+  }
+
+  function houseRuleReveal(rule) {
+    if (context?.state !== "running" || !settings.effects || document.hidden)
+      return;
+    const clip = HOUSE_RULES[rule]?.clip;
+    if (clip) play(clip, 0.85, 0);
   }
 
   async function preview() {
@@ -329,6 +341,7 @@ export function createTableAudio() {
     chipLanding,
     houseRuleContact,
     houseRuleRoll,
+    houseRuleReveal,
     preview,
     dispose,
   };

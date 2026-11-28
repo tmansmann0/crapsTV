@@ -11,14 +11,35 @@ test("players can scroll to buy an upgrade for the whole table", async ({
 }) => {
   const code = "RULES9";
   const hub = new RoomHub(code);
+  let hostSocket, hostEntry;
+  let hostConnections = 0;
+  const staleMessages = [];
   async function join(controller, name) {
     await controller.route("**/api/config", (route) =>
       route.fulfill({ json: { local: true, code } }),
     );
     await controller.routeWebSocket("**/socket", (socket) => {
-      hub.connect(name, (message) => socket.send(JSON.stringify(message)));
-      socket.onMessage((message) => hub.receive(name, JSON.parse(message)));
-      socket.onClose(() => hub.disconnect(name));
+      const isHost = controller === page;
+      if (isHost) {
+        hostSocket = socket;
+        hostConnections++;
+      }
+      const stale = isHost && hostConnections === 2;
+      const connection = isHost ? `host-${hostConnections}` : name;
+      hub.connect(connection, (message) => {
+        const appEntry =
+          message.type === "state" && isHost
+            ? stale
+              ? "./assets/replaced-build.js"
+              : hostEntry
+            : undefined;
+        socket.send(JSON.stringify({ ...message, appEntry }));
+      });
+      socket.onMessage((message) => {
+        if (stale) staleMessages.push(message);
+        hub.receive(connection, JSON.parse(message));
+      });
+      socket.onClose(() => hub.disconnect(connection));
     });
     await controller.goto(`/join?code=${code}`);
     await controller.getByLabel("Your name").fill(name);
@@ -28,11 +49,14 @@ test("players can scroll to buy an upgrade for the whole table", async ({
   const guest = await browser.newPage({ baseURL });
   try {
     await join(page, "Alex");
+    hostEntry = await page
+      .locator('script[type="module"][src]')
+      .getAttribute("src");
     await join(guest, "Chris");
     const start = page.getByRole("button", { name: "Open the table" });
     await expect(start).toBeVisible();
     for (const rule of Object.keys(HOUSE_RULES)) {
-      hub.receive("Alex", { type: "house-rule", rule, value: "purchase" });
+      hub.receive("host-1", { type: "house-rule", rule, value: "purchase" });
     }
     await page.getByLabel("Starting chips ($)").fill("5000");
     await start.click();
@@ -80,6 +104,16 @@ test("players can scroll to buy an upgrade for the whole table", async ({
     ).toHaveCount(0);
     expect(buyer.bank).toBe(bank - 250000);
     expect(other.bank).toBe(guestBank);
+
+    // An open phone must reload before it can act on a changed host snapshot.
+    hostSocket.close();
+    await expect.poll(() => hostConnections).toBe(3);
+    await expect(rulesTab).toBeVisible();
+    await rulesTab.click();
+    await expect(shop.getByText("Active", { exact: true })).toBeVisible();
+    expect(staleMessages).toEqual([]);
+    expect(hub.state.players).toHaveLength(2);
+    expect(buyer.bank).toBe(bank - 250000);
   } finally {
     await guest.close();
     await hub.close();
