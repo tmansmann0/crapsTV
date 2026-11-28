@@ -1,8 +1,10 @@
 import DrinkIcon from "./DrinkIcon.jsx";
-import { drinkOfferLimit, money } from "./game.js";
+import { money } from "./game.js";
 import {
   DEFAULT_DRINKING_RULES,
   drinkDescription,
+  drinkOfferCost,
+  drinkOfferLimit,
   drinkPrice,
   drinkUnits,
   drinkVerificationBot,
@@ -23,14 +25,21 @@ function DrinkForm({
 }) {
   const { unit: selectedUnit = "sip", quantity = "1", recipient = "" } = draft;
   const isOffer = kind === "offer";
-  const to = peers.find((p) => p.id === recipient)?.id ?? peers[0]?.id;
+  const selectedRecipient = peers.find((p) => p.id === recipient) ?? peers[0];
   const units = drinkUnits(rules);
   const unit =
     units.find((option) => option.id === selectedUnit)?.id ?? units[0].id;
-  const price = drinkPrice(rules, unit, kind);
+  const priceFor = (id) =>
+    isOffer
+      ? drinkOfferCost(rules, id, 1, selectedRecipient)
+      : drinkPrice(rules, id, kind);
   const count = unit === "finish" ? 1 : Number(quantity);
-  const max = isOffer ? drinkOfferLimit(player, price) : undefined;
-  const amount = count * price;
+  const max = isOffer
+    ? drinkOfferLimit(rules, unit, player.bank, selectedRecipient)
+    : undefined;
+  const amount = isOffer
+    ? drinkOfferCost(rules, unit, count, selectedRecipient)
+    : count * priceFor(unit);
   const valid =
     Number.isSafeInteger(count) &&
     count > 0 &&
@@ -94,7 +103,7 @@ function DrinkForm({
               kind,
               unit,
               quantity: count,
-              ...(isOffer && { to }),
+              ...(isOffer && { to: selectedRecipient.id, quotedCost: amount }),
             });
           }}
         >
@@ -102,7 +111,7 @@ function DrinkForm({
             <label className="pg-drink-person">
               To
               <select
-                value={to ?? ""}
+                value={selectedRecipient?.id ?? ""}
                 disabled={!peers.length}
                 onChange={(event) =>
                   updateDraft({ recipient: event.target.value })
@@ -127,11 +136,15 @@ function DrinkForm({
                 aria-label="Drink"
                 onChange={(event) => updateDraft({ unit: event.target.value })}
               >
-                {units.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label} · {money(drinkPrice(rules, option.id, kind))}
-                  </option>
-                ))}
+                {units.map((option) => {
+                  const price = priceFor(option.id);
+                  return (
+                    <option key={option.id} value={option.id}>
+                      {option.label} ·{" "}
+                      {price === null ? "Price limit reached" : money(price)}
+                    </option>
+                  );
+                })}
               </select>
             </label>
             {unit !== "finish" && (
@@ -154,6 +167,13 @@ function DrinkForm({
           </div>
           {isOffer && rules.offerMarkup > 0 && (
             <p>Prices include the host’s {rules.offerMarkup}% markup.</p>
+          )}
+          {isOffer && rules.offerEscalationEnabled && (
+            <p>
+              Each drink makes the next cost{" "}
+              {rules.offerEscalationMultiplier / 100}× as much until the
+              recipient tops up with the same drink type.
+            </p>
           )}
           {isOffer && count > max && (
             <p>

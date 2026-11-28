@@ -4,7 +4,11 @@ export const DEFAULT_DRINKING_RULES = Object.freeze({
   finishValue: 7500,
   finishEnabled: false,
   offerMarkup: 25,
+  offerEscalationEnabled: true,
+  offerEscalationMultiplier: 200,
 });
+
+export const DRINK_ESCALATION_RANGE = { min: 125, max: 1000 };
 
 export const DRINK_UNITS = [
   { id: "sip", label: "Sip", plural: "sips", valueKey: "sipValue" },
@@ -28,6 +32,84 @@ export function drinkPrice(rules, unit, kind) {
   const value = rules[option.valueKey];
   if (kind === "credit") return value;
   return Math.round((value * (100 + rules.offerMarkup)) / 100);
+}
+
+function validOfferMultiplier(value) {
+  return (
+    Number.isSafeInteger(value) &&
+    value >= DRINK_ESCALATION_RANGE.min &&
+    value <= DRINK_ESCALATION_RANGE.max
+  );
+}
+
+function offerFactor(rules) {
+  if (rules.offerEscalationEnabled === false) return 1;
+  const multiplier = rules.offerEscalationMultiplier;
+  return (
+    (validOfferMultiplier(multiplier)
+      ? multiplier
+      : DEFAULT_DRINKING_RULES.offerEscalationMultiplier) / 100
+  );
+}
+
+function* scaledOfferPrices(base, factor, sent) {
+  for (let index = sent; ; index++) {
+    const price = Math.round(base * factor ** index);
+    if (!Number.isSafeInteger(price)) return;
+    yield price;
+  }
+}
+
+export function offeredDrinkCount(recipient, unit) {
+  const sent = recipient?.drinkOfferCounts?.[unit];
+  return Number.isSafeInteger(sent) && sent >= 0 ? sent : 0;
+}
+
+export function drinkOfferCost(rules, unit, quantity, recipient) {
+  const base = drinkPrice(rules, unit, "offer");
+  if (
+    !Number.isSafeInteger(base) ||
+    base < 1 ||
+    !Number.isSafeInteger(quantity) ||
+    quantity < 1 ||
+    (unit === "finish" && quantity !== 1)
+  )
+    return null;
+  const factor = offerFactor(rules);
+  if (factor === 1) {
+    const amount = base * quantity;
+    return Number.isSafeInteger(amount) ? amount : null;
+  }
+  let total = 0;
+  for (const price of scaledOfferPrices(
+    base,
+    factor,
+    offeredDrinkCount(recipient, unit),
+  )) {
+    total += price;
+    if (!Number.isSafeInteger(total)) return null;
+    if (--quantity === 0) return total;
+  }
+  return null;
+}
+
+export function drinkOfferLimit(rules, unit, budget, recipient) {
+  const base = drinkPrice(rules, unit, "offer");
+  if (!Number.isSafeInteger(base) || base < 1 || budget < base) return 0;
+  const factor = offerFactor(rules);
+  if (factor === 1) return unit === "finish" ? 1 : Math.floor(budget / base);
+  let count = 0;
+  for (const price of scaledOfferPrices(
+    base,
+    factor,
+    offeredDrinkCount(recipient, unit),
+  )) {
+    if (price > budget) break;
+    budget -= price;
+    count++;
+    if (unit === "finish") break;
+  }
+  return count;
 }
 
 export function drinkDescription(unit, quantity) {
@@ -54,6 +136,8 @@ export function validDrinkingRules(rules) {
     typeof rules.finishEnabled === "boolean" &&
     Number.isSafeInteger(rules.offerMarkup) &&
     rules.offerMarkup >= 0 &&
-    rules.offerMarkup <= 1000
+    rules.offerMarkup <= 1000 &&
+    typeof rules.offerEscalationEnabled === "boolean" &&
+    validOfferMultiplier(rules.offerEscalationMultiplier)
   );
 }

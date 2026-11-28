@@ -6,6 +6,7 @@ import {
   DEFAULT_DRINKING_RULES,
   botDrinkLoadAfter,
   drinkPrice,
+  drinkOfferCost,
   drinkUnits,
 } from "./drinking-mode.js";
 export {
@@ -260,10 +261,11 @@ export function planBotActions(state, playerId) {
     ) &&
     random() < ((options.generosity ?? 30) / 100) * (0.25 + instability * 0.2)
   ) {
-    const affordable = drinkUnits(rules).filter(
-      ({ id }) => drinkPrice(rules, id, "offer") <= virtual.bank - min * 2,
-    );
     const recipient = pickDrinkRecipient(state, player, random());
+    const affordable = drinkUnits(rules).filter(({ id }) => {
+      const cost = drinkOfferCost(rules, id, 1, recipient);
+      return cost !== null && cost <= virtual.bank - min * 2;
+    });
     if (recipient && affordable.length) {
       const unit = affordable[Math.floor(random() * affordable.length)].id;
       actions.push({

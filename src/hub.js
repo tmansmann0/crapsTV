@@ -335,6 +335,7 @@ export class RoomHub {
             unit: message.unit,
             quantity: message.quantity,
             to: message.to ?? null,
+            quotedCost: message.quotedCost ?? null,
           });
         else if (type === "drink-response")
           game.respondToDrink(s, pid, message.requestId, message.response);

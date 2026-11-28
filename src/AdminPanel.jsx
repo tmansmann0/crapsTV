@@ -24,6 +24,7 @@ import DrinkIcon from "./DrinkIcon.jsx";
 import {
   DEFAULT_DRINKING_RULES,
   DRINK_UNITS,
+  DRINK_ESCALATION_RANGE,
   validDrinkingRules,
 } from "./drinking-mode.js";
 import { DEFAULT_GRAPHICS } from "./graphics-settings.js";
@@ -152,7 +153,11 @@ function RollTimingFields({
 
 function drinkRuleDraft(saved) {
   return {
+    ...DEFAULT_DRINKING_RULES,
     ...saved,
+    offerEscalationMultiplier:
+      (saved.offerEscalationMultiplier ??
+        DEFAULT_DRINKING_RULES.offerEscalationMultiplier) / 100,
     sipValue: saved.sipValue / 100,
     shotValue: saved.shotValue / 100,
     finishValue: saved.finishValue / 100,
@@ -161,6 +166,7 @@ function drinkRuleDraft(saved) {
 
 function readDrinkRules(draft) {
   const finishValue = Math.round(Number(draft.finishValue) * 100);
+  const multiplier = Math.round(Number(draft.offerEscalationMultiplier) * 100);
   const rules = {
     sipValue: Math.round(Number(draft.sipValue) * 100),
     shotValue: Math.round(Number(draft.shotValue) * 100),
@@ -170,6 +176,15 @@ function readDrinkRules(draft) {
         : finishValue,
     finishEnabled: draft.finishEnabled,
     offerMarkup: draft.offerMarkup === "" ? NaN : Number(draft.offerMarkup),
+    offerEscalationEnabled: draft.offerEscalationEnabled,
+    offerEscalationMultiplier:
+      !draft.offerEscalationEnabled &&
+      !(
+        multiplier >= DRINK_ESCALATION_RANGE.min &&
+        multiplier <= DRINK_ESCALATION_RANGE.max
+      )
+        ? DEFAULT_DRINKING_RULES.offerEscalationMultiplier
+        : multiplier,
   };
   return validDrinkingRules(rules) ? rules : null;
 }
@@ -219,8 +234,38 @@ function DrinkPriceFields({ rules, setRules }) {
           onChange={(event) => update("finishEnabled", event.target.checked)}
         />
       </label>
+      <label className="toggle-label ha-drinking-finish">
+        <span>Escalate drink assignment prices</span>
+        <input
+          type="checkbox"
+          checked={rules.offerEscalationEnabled}
+          onChange={(event) =>
+            update("offerEscalationEnabled", event.target.checked)
+          }
+        />
+      </label>
+      {rules.offerEscalationEnabled && (
+        <div className="ha-money-grid ha-drinking-prices">
+          <label>
+            Price multiplier per drink
+            <input
+              type="number"
+              inputMode="decimal"
+              min={DRINK_ESCALATION_RANGE.min / 100}
+              max={DRINK_ESCALATION_RANGE.max / 100}
+              step="0.01"
+              required
+              value={rules.offerEscalationMultiplier}
+              onChange={(event) =>
+                update("offerEscalationMultiplier", event.target.value)
+              }
+            />
+          </label>
+        </div>
+      )}
       <p className="ha-rule-help">
-        Chip top-ups use the listed values. Markup applies to drink assignments.
+        A verified top-up resets the assignment price for that player and drink
+        type. Top-ups use the listed chip values.
       </p>
     </>
   );
