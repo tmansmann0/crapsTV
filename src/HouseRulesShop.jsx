@@ -16,6 +16,7 @@ import {
   describeHouseRuleTarget,
   formatHouseRulePayout,
   houseRuleOffer,
+  houseRulePurchaseIssue,
 } from "./house-rules.js";
 
 const describeValue = {
@@ -55,8 +56,8 @@ export default function HouseRulesShop({
           <Sparkles size={22} aria-hidden="true" /> House Rules
         </h2>
         <p>
-          Buy upgrades for the whole table. Each lasts for a set number of
-          rolls.
+          Buy upgrades for the whole table. A use counts only when the rule
+          takes effect.
         </p>
       </header>
       <ul>
@@ -65,14 +66,13 @@ export default function HouseRulesShop({
           const Icon = ruleIcons[rule] ?? Sparkles;
           const offer = houseRuleOffer(config, rule);
           const terms = pass ?? offer;
-          const remaining = pass
-            ? pass.expiresAfterRoll - state.rolls.length
-            : offer.rolls;
+          const remaining = pass?.remainingUses ?? offer.rolls;
           const value =
             pass?.value ??
             (setting
               ? (config?.[setting] ?? DEFAULT_HOUSE_RULES[setting])
               : undefined);
+          const issue = houseRulePurchaseIssue(rule, offer.target, value);
           return (
             <li
               key={rule}
@@ -101,14 +101,15 @@ export default function HouseRulesShop({
                 <div>
                   <dt>
                     <Hourglass size={13} aria-hidden="true" />
-                    {pass ? "Rolls left" : "Duration"}
+                    {pass ? "Uses left" : "Successful uses"}
                   </dt>
                   <dd>
-                    {remaining} {remaining === 1 ? "roll" : "rolls"}
+                    {remaining} {remaining === 1 ? "use" : "uses"}
                   </dd>
                 </div>
               </dl>
-              {!pass && (
+              {!pass && issue && <p>{issue}</p>}
+              {!pass && !issue && (
                 <button
                   type="button"
                   className="button pg-rule-buy"

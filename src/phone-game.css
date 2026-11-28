@@ -448,6 +448,7 @@ body:has(.pg-shell) {
 .pg-play {
   --pg-board-min-height: 324px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(var(--pg-board-min-height), 1fr);
   gap: 6px;
   height: 100%;

@@ -4,6 +4,7 @@ import * as game from "../src/game.js";
 import {
   DEFAULT_HOUSE_RULES,
   HOUSE_RULES,
+  activeTableHouseRulePass,
   houseRuleOffer,
 } from "../src/house-rules.js";
 import {
@@ -397,6 +398,88 @@ function quote(state, rule) {
   };
 }
 
+test("house rules have individual prices and include one successful use by default", () => {
+  const defaults = Object.fromEntries(
+    Object.keys(HOUSE_RULES).map((rule) => {
+      const { price, rolls } = houseRuleOffer(DEFAULT_HOUSE_RULES, rule);
+      assert.equal(rolls, 1);
+      return [rule, price];
+    }),
+  );
+  assert.deepEqual(defaults, {
+    secondWind: 5000,
+    hardPoint: 2000,
+    hotHand: 5000,
+    crapsCashback: 2000,
+    luckySeven: 5000,
+    passTheDice: 1000,
+    tableJackpot: 25000,
+  });
+});
+
+test("a purchased rule keeps its uses through nonqualifying rolls and missed checks", (t) => {
+  const { state, host } = table();
+  const guest = game.join(state, "Guest");
+  const rule = "luckySeven";
+  game.setHouseRule(state, host.id, rule, "purchase");
+  game.setHouseRuleOffer(state, host.id, rule, {
+    price: 500,
+    rolls: 1,
+    target: 1,
+  });
+  game.start(state, host.id);
+  assert.throws(
+    () => game.buyHouseRule(state, host.id, rule, quote(state, rule)),
+    /set to Never/,
+  );
+  game.setHouseRuleOffer(state, host.id, rule, {
+    price: 500,
+    rolls: 1,
+    target: 5,
+  });
+  game.setHouseRule(state, host.id, "luckySevenPayout", 100);
+  assert.throws(
+    () => game.buyHouseRule(state, host.id, rule, quote(state, rule)),
+    /standard rate/,
+  );
+  assert.equal(host.bank, 100000);
+  game.setHouseRule(state, host.id, "luckySevenPayout", 200);
+  game.buyHouseRule(state, host.id, rule, quote(state, rule));
+  const remaining = () =>
+    activeTableHouseRulePass(state, rule)?.remainingUses ?? 0;
+  const draws = [chanceDraw(6, 6), chanceDraw(1, 1)];
+  const native = crypto.getRandomValues.bind(crypto);
+  t.mock.method(crypto, "getRandomValues", (buffer) => {
+    if (!(buffer instanceof Uint32Array) || buffer.length !== 1)
+      return native(buffer);
+    assert(draws.length);
+    buffer[0] = draws.shift();
+    return buffer;
+  });
+  for (const dice of [
+    [3, 4],
+    [2, 2],
+    [3, 4],
+  ])
+    roll(state, dice);
+  assert.equal(remaining(), 1);
+  game.place(state, guest.id, "pass", 500);
+  let result = roll(state, [3, 4]);
+  assert.equal(result.houseRuleAttempts[0].hit, false);
+  assert.equal(result.events[0].delta, 500);
+  assert.equal(remaining(), 1);
+
+  for (const player of [host, guest]) game.place(state, player.id, "pass", 500);
+  result = roll(state, [3, 4]);
+  assert.deepEqual(
+    result.events.map(({ delta }) => delta),
+    [1000, 1000],
+  );
+  assert.equal(result.houseRuleAttempts.length, 1);
+  assert.equal(remaining(), 0);
+  assert.equal(draws.length, 0);
+});
+
 test("paid rules cover the table and keep their terms until expiry", () => {
   const { state, host } = table();
   const guest = game.join(state, "Guest");
@@ -445,8 +528,11 @@ test("paid rules cover the table and keep their terms until expiry", () => {
   assert.equal(result.houseRuleAttempts[0].playerId, undefined);
 
   const saved = captureRoomSave(state, new Map([["host", host.id]]), []);
-  // A paid pass from a previous save keeps its expiry and boost.
+  // A paid pass from a previous save keeps its remaining uses and boost.
   const legacyPass = saved.state.players[0].houseRulePasses[rule];
+  legacyPass.expiresAfterRoll = legacyPass.purchasedAtRoll + legacyPass.rolls;
+  delete legacyPass.purchasedAtRoll;
+  delete legacyPass.remainingUses;
   delete legacyPass.target;
   legacyPass.chance = 100;
   const legacyOffer = saved.state.config.houseRules.offers[rule];
@@ -455,7 +541,7 @@ test("paid rules cover the table and keep their terms until expiry", () => {
   const resumed = readRoomSave(JSON.stringify(saved)).state;
   assert.equal(resumed.players[0].houseRulePasses[rule].target, 12);
   assert.equal(resumed.config.houseRules.offers[rule].target, 1);
-  assert.equal(resumed.players[0].houseRulePasses[rule].expiresAfterRoll, 2);
+  assert.equal(resumed.players[0].houseRulePasses[rule].remainingUses, 1);
   assert.equal(resumed.players[0].houseRulePasses[rule].value, 200);
   assert.equal(resumed.config.houseRules[rule], false);
   assert.equal(resumed.config.houseRules.offers[rule].rolls, 7);
@@ -469,6 +555,28 @@ test("paid rules cover the table and keep their terms until expiry", () => {
     assert.equal(result.index, next);
     assert.equal(result.events[0].delta, expected);
   }
+});
+
+test("a legacy pass with no possible benefit cannot block new purchases after resume", () => {
+  const { state, host } = table();
+  const rule = "luckySeven";
+  game.setHouseRule(state, host.id, rule, "purchase");
+  game.start(state, host.id);
+  host.houseRulePasses = {
+    [rule]: {
+      price: 500,
+      rolls: 5,
+      target: 1,
+      value: 200,
+      expiresAfterRoll: 5,
+    },
+  };
+  const save = captureRoomSave(state, new Map([["host", host.id]]), []);
+  const resumed = readRoomSave(JSON.stringify(save)).state;
+  delete resumed.pausedAt;
+  resumed.players[0].connected = true;
+  game.buyHouseRule(resumed, host.id, rule, quote(resumed, rule));
+  assert.equal(activeTableHouseRulePass(resumed, rule).remainingUses, 1);
 });
 
 test("older overlapping purchases use one set of terms at a time after resume", () => {
@@ -498,7 +606,7 @@ test("older overlapping purchases use one set of terms at a time after resume", 
   const save = captureRoomSave(state, new Map([["guest", guest.id]]), []);
   const resumed = readRoomSave(JSON.stringify(save)).state;
   delete resumed.pausedAt;
-  for (const payout of [1000, 1500, 500]) {
+  for (const payout of [1000, 1000, 1500, 1500, 500]) {
     game.place(resumed, guest.id, "pass", 500);
     const result = roll(resumed, [3, 4]);
     assert.equal(result.events[0].delta, payout);
@@ -558,8 +666,20 @@ test("a buyer enables each upgrade for other eligible shooters and bettors", () 
       ["tableJackpot", 2500],
     ],
   );
+  for (const rule of rules) {
+    const used = rule === "hardPoint" ? 3 : rule === "passTheDice" ? 0 : 1;
+    assert.equal(
+      activeTableHouseRulePass(state, rule).remainingUses,
+      20 - used,
+      rule,
+    );
+  }
   game.passDice(state, guest.id);
   assert.equal(state.shooterId, host.id);
+  assert.equal(
+    activeTableHouseRulePass(state, "passTheDice").remainingUses,
+    19,
+  );
 });
 
 function manualRoom(t) {
@@ -776,9 +896,39 @@ for (const [launchSeed, hit] of [
       state.lastRoll.houseRulesTriggered,
       hit ? ["secondWind"] : undefined,
     );
+    assert.equal(
+      activeTableHouseRulePass(state, "secondWind")?.remainingUses ?? 0,
+      hit ? 0 : 1,
+    );
     assert.equal(draws.length, 0);
   });
 }
+
+test("a silent Second Wind uses one charge for another shooter's successful reroll", (t) => {
+  const { state, host } = table();
+  const guest = game.join(state, "Guest");
+  game.setHouseRule(state, host.id, "secondWind", "purchase");
+  game.start(state, host.id);
+  game.buyHouseRule(state, host.id, "secondWind", quote(state, "secondWind"));
+  game.rotateShooter(state);
+  state.nextRollAt = 0;
+  const draws = [0, chanceDraw(1, 1), 2];
+  const native = crypto.getRandomValues.bind(crypto);
+  t.mock.method(crypto, "getRandomValues", (buffer) => {
+    if (!(buffer instanceof Uint32Array) || buffer.length !== 1)
+      return native(buffer);
+    assert(draws.length);
+    buffer[0] = draws.shift();
+    return buffer;
+  });
+  const flight = game.beginRoll(state, guest.id, { x: 0, power: 0.7 });
+  assert.equal(flight.seed, 2);
+  assert.equal(flight.secondWind, undefined);
+  const result = game.finishRoll(state);
+  assert.equal(result.houseRulesTriggered, undefined);
+  assert.equal(activeTableHouseRulePass(state, "secondWind"), null);
+  assert.equal(draws.length, 0);
+});
 
 test("physical chance hops roll out all 36 pairs at equal odds", () => {
   const counts = new Map();

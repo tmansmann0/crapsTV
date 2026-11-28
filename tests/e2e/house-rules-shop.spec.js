@@ -69,12 +69,12 @@ test("players can scroll to buy an upgrade for the whole table", async ({
       guestJackpot.getByText("Active", { exact: true }),
     ).toBeVisible();
     await expect(
-      guestJackpot.getByText("5 rolls", { exact: true }),
+      guestJackpot.getByText("1 use", { exact: true }),
     ).toBeVisible();
     await expect(
       guestJackpot.getByRole("button", { name: /^Buy/ }),
     ).toHaveCount(0);
-    expect(buyer.bank).toBeLessThan(bank);
+    expect(buyer.bank).toBe(bank - 25000);
     expect(other.bank).toBe(guestBank);
   } finally {
     await guest.close();
