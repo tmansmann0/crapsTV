@@ -199,7 +199,7 @@ test("TV and phones complete a session, reconnect and export a recap", async ({
     await phone.getByRole("button", { name: "Join", exact: true }).click();
     await phone.getByText("Table setup").waitFor();
     await expect(
-      phone.locator('.setup input[type="checkbox"]'),
+      phone.getByRole("checkbox", { name: "Teach mode" }),
     ).not.toBeChecked();
     await capture(phone, { path: "artifacts/phone-setup.png", fullPage: true });
     await openAdminSection(phone, "TV");
