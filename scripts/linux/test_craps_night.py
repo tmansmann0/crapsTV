@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import asyncio
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 import io
 from craps_night import Night
+import craps_music
 
 
 class NightTests(unittest.IsolatedAsyncioTestCase):
@@ -86,8 +88,14 @@ class NightTests(unittest.IsolatedAsyncioTestCase):
 
         async def spawn(*args, **kwargs):
             requests.append(args)
+            if args[0] == "/runtime/bin/node":
+                self.assertEqual(kwargs["env"]["CRAPSTV_YTDLP"], str(self.night.extractor))
             return SimpleNamespace(returncode=None, pid=123)
 
+        self.night.extractor.parent.mkdir()
+        self.night.extractor.touch(mode=0o755)
+        self.night.refresh_extractor = AsyncMock()
+        self.night.env.pop("CRAPSTV_YTDLP", None)
         self.night.windows = AsyncMock(return_value=["123"])
         self.night.xdo = AsyncMock()
         self.night.stop = AsyncMock()
@@ -95,6 +103,7 @@ class NightTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.night.close_splash)
         with patch("asyncio.create_subprocess_exec", side_effect=spawn):
             await self.night.start()
+        self.night.refresh_extractor.assert_awaited_once()
         self.assertEqual([args[0] for args in requests], ["/runtime/chrome", "/runtime/bin/node"])
         self.assertIn("--app=http://127.0.0.1:", " ".join(requests[0]))
         self.assertEqual(json.loads(await splash_response("/status")),
@@ -136,6 +145,17 @@ class NightTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs(level="ERROR"):
             self.assertEqual(await self.night.release(), first)
 
+    async def test_extractor_check_is_bounded_and_optional_when_overridden(self):
+        self.night.env.pop("CRAPSTV_YTDLP", None)
+        self.night.run = AsyncMock(side_effect=asyncio.TimeoutError)
+        with self.assertLogs(level="WARNING"):
+            await self.night.refresh_extractor()
+        self.assertEqual(self.night.run.call_args.args[-1], self.night.extractor)
+        self.assertEqual(self.night.run.call_args.kwargs["timeout"], 12)
+        self.night.env["CRAPSTV_YTDLP"] = "/custom/yt-dlp"
+        await self.night.refresh_extractor()
+        self.night.run.assert_awaited_once()
+
     async def test_invalid_refs_never_become_git_options(self):
         self.night.config["ref"] = "--upload-pack=unwanted"
         with self.assertRaises(ValueError):
@@ -152,6 +172,52 @@ class NightTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.night.update_ref(), "main")
         with patch("urllib.request.urlopen", side_effect=AssertionError("Merged reviews do not need querying")):
             self.assertEqual(await self.night.update_ref(), "main")
+
+
+class ExtractorTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.target = Path(temporary.name) / "bin" / "yt-dlp"
+        asset = patch.object(craps_music, "release_asset", return_value=("yt-dlp", 1024))
+        asset.start()
+        self.addCleanup(asset.stop)
+
+    @staticmethod
+    def release(version, payload):
+        digest = hashlib.sha256(payload).hexdigest()
+        return [json.dumps({"tag_name": version}).encode(),
+                f"{digest}  yt-dlp\n".encode(), payload]
+
+    def test_installs_and_refreshes_verified_releases(self):
+        for version in ("2026.11.23", "2026.12.05"):
+            payload = f"#!/bin/sh\necho {version}\n".encode()
+            with patch.object(craps_music, "fetch", side_effect=self.release(version, payload)) as fetch:
+                self.assertEqual(craps_music.update(self.target), version)
+                self.assertEqual(fetch.call_count, 3)
+            self.assertEqual(craps_music.installed_version(self.target), version)
+        with patch.object(craps_music, "fetch", return_value=b'{"tag_name":"2026.11.23"}') as fetch:
+            self.assertEqual(craps_music.update(self.target), "2026.12.05")
+            fetch.assert_called_once()
+
+    def test_invalid_payload_and_offline_check_keep_the_previous_executable(self):
+        payload = b"#!/bin/sh\necho 2026.11.23\n"
+        self.target.parent.mkdir()
+        self.target.write_bytes(payload)
+        self.target.chmod(0o755)
+        responses = self.release("2026.12.05", b"different contents")
+        responses[-1] = b"unverified"
+        with patch.object(craps_music, "fetch", side_effect=responses):
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                craps_music.update(self.target)
+        responses = self.release("2026.12.05", payload)
+        with patch.object(craps_music, "fetch", side_effect=responses):
+            with self.assertRaisesRegex(ValueError, "version check"):
+                craps_music.update(self.target)
+        with patch.object(craps_music, "fetch", side_effect=OSError("offline")):
+            with self.assertRaises(OSError):
+                craps_music.update(self.target)
+        self.assertEqual(self.target.read_bytes(), payload)
 
 
 if __name__ == "__main__":
