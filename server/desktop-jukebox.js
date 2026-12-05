@@ -15,6 +15,9 @@ const searchLimit = 8;
 const maxDuration = 15 * 60;
 const resultLifetime = 5 * 60_000;
 const videoStartTimeout = 45_000;
+const defaultVolume = 35;
+const normalizeAudio =
+  "--af=lavfi=[loudnorm=I=-16:LRA=11:TP=-1.5,aresample=48000]";
 
 export function youtubeTracks(data) {
   const tracks = new Map();
@@ -48,12 +51,13 @@ export function youtubeTracks(data) {
 export function nativeMusic({
   mpv = "mpv",
   ytdlp = "yt-dlp",
-  volume = 35,
+  volume = defaultVolume,
 } = {}) {
   const level = Number.isFinite(volume)
     ? Math.max(0, Math.min(100, volume))
-    : 35;
+    : defaultVolume;
   return {
+    volume: level,
     async search(query, signal) {
       try {
         const { stdout } = await run(
@@ -85,7 +89,10 @@ export function nativeMusic({
         throw Error("YouTube search is unavailable. Try again in a moment.");
       }
     },
-    play(track) {
+    preload(track) {
+      return this.play(track, { preloading: true });
+    },
+    play(track, { preloading = false } = {}) {
       if (!videoId.test(track.id)) throw Error("Invalid YouTube video.");
       const playback = createMpvPlaybackControl();
       let child;
@@ -102,8 +109,19 @@ export function nativeMusic({
             "--no-resume-playback",
             "--network-timeout=15",
             `--volume=${level}`,
+            normalizeAudio,
+            ...(preloading
+              ? [
+                  "--pause=yes",
+                  "--cache=yes",
+                  "--cache-secs=12",
+                  "--demuxer-max-bytes=8MiB",
+                ]
+              : []),
             `--script-opt=ytdl_hook-ytdl_path=${ytdlp}`,
+            "--ytdl-format=bestaudio/best",
             "--ytdl-raw-options=ignore-config=,no-playlist=,socket-timeout=8,retries=0",
+            `--ytdl-raw-options-append=js-runtimes=node:${process.execPath}`,
             "--",
             `https://www.youtube.com/watch?v=${track.id}`,
           ],
@@ -114,18 +132,16 @@ export function nativeMusic({
         throw error;
       }
       let failure, killTimer, playbackTimer;
-      const watchPlayback = () => {
+      let pauseChange = Promise.resolve();
+      const watchPlayback = (seconds = track.duration + 90) => {
         clearTimeout(playbackTimer);
-        playbackTimer = setTimeout(
-          () => {
-            failure = "Playback timed out.";
-            stop();
-          },
-          (track.duration + 90) * 1000,
-        );
+        playbackTimer = setTimeout(() => {
+          failure = "Playback timed out.";
+          stop();
+        }, seconds * 1000);
         playbackTimer.unref();
       };
-      watchPlayback();
+      watchPlayback(preloading ? maxDuration + 180 : undefined);
       const done = new Promise((resolve) => {
         child.once("error", (error) => {
           failure =
@@ -153,11 +169,17 @@ export function nativeMusic({
       return {
         done,
         stop,
-        async setPaused(paused) {
-          await playback.setPaused(paused);
-          if (paused) clearTimeout(playbackTimer);
-          else if (child.exitCode === null && child.signalCode === null)
-            watchPlayback();
+        setPaused(paused) {
+          // Promotion and the host's pause command can arrive back-to-back.
+          pauseChange = pauseChange
+            .catch(() => {})
+            .then(async () => {
+              await playback.setPaused(paused);
+              if (paused) clearTimeout(playbackTimer);
+              else if (child.exitCode === null && child.signalCode === null)
+                watchPlayback();
+            });
+          return pauseChange;
         },
       };
     },
@@ -175,6 +197,7 @@ export class DesktopJukebox {
     this.queue = [];
     this.current = null;
     this.active = null;
+    this.preloaded = null;
     this.paused = false;
     this.pauseChange = null;
     this.videoDisplay = null;
@@ -319,6 +342,7 @@ export class DesktopJukebox {
   }
 
   publish() {
+    this.syncPreload();
     const changed = this.balanceChanged;
     this.balanceChanged = false;
     this.onChange(changed);
@@ -403,6 +427,41 @@ export class DesktopJukebox {
     if (index === -1) return;
     const [track] = this.queue.splice(index, 1);
     this.current = track;
+    const preloaded = this.preloaded;
+    this.preloaded = null;
+    if (preloaded?.track === track && preloaded.playback && !preloaded.ended) {
+      this.followPlayback(track, preloaded.playback, true);
+    } else {
+      if (preloaded && !preloaded.ended) preloaded.playback?.stop();
+      this.startAudio(track);
+    }
+  }
+
+  syncPreload() {
+    if (!this.backend.preload) return;
+    const track =
+      this.active && !this.active.stopped
+        ? this.queue.find((item) => !item.pending)
+        : null;
+    if (this.preloaded?.track === track) return;
+    if (this.preloaded && !this.preloaded.ended)
+      this.preloaded.playback?.stop();
+    this.preloaded = null;
+    if (!track) return;
+    const entry = { track, ended: false };
+    this.preloaded = entry;
+    try {
+      entry.playback = this.backend.preload(track);
+      entry.playback.done.then(() => {
+        entry.ended = true;
+      });
+    } catch {
+      // A speculative load can fail without changing the queue or its cost.
+      entry.ended = true;
+    }
+  }
+
+  startAudio(track) {
     try {
       this.followPlayback(track, this.backend.play(track));
     } catch {
@@ -413,7 +472,11 @@ export class DesktopJukebox {
 
   startVideo(track) {
     if (!this.videoDisplay) return false;
-    const video = { id: track.id, attempt: randomUUID() };
+    const video = {
+      id: track.id,
+      attempt: randomUUID(),
+      volume: this.backend.volume ?? defaultVolume,
+    };
     let resolve, timer;
     let paused = this.paused;
     let started = false;
@@ -454,11 +517,32 @@ export class DesktopJukebox {
     return true;
   }
 
-  followPlayback(track, playback) {
+  followPlayback(track, playback, preloaded = false) {
     const active = { ...playback, stopped: false };
     this.active = active;
+    let retryAudio = false;
+    let promoting = preloaded;
+    if (preloaded) {
+      Promise.resolve()
+        .then(() => {
+          if (!active.stopped) return active.setPaused(false);
+        })
+        .then(() => {
+          promoting = false;
+        })
+        .catch(() => {
+          if (this.active !== active || active.stopped) return;
+          retryAudio = true;
+          active.stop();
+        });
+    }
     active.done.then((error) => {
       if (this.active !== active) return;
+      if (!active.stopped && (retryAudio || (promoting && error))) {
+        this.startAudio(track);
+        this.publish();
+        return;
+      }
       if (!active.stopped && error && !active.video && this.startVideo(track)) {
         this.publish();
         return;
@@ -519,7 +603,8 @@ export class DesktopJukebox {
   }
 
   close() {
+    const preloaded = this.preloaded?.playback;
     this.reset();
-    return this.active?.done;
+    return Promise.all([this.active?.done, preloaded?.done]);
   }
 }
