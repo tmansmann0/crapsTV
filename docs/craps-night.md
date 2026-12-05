@@ -62,9 +62,13 @@ The TV URL `?kiosk=1` enables the same presentation mode. This is a display
 option, not an access-control boundary; the existing room/admin rules remain in
 force. Server boot reports its mode in `/api/config`.
 
-To use desktop music requests on the TV, install `mpv` and `yt-dlp` so the
-user service can find them. The phone host can enable **Music mode** under
-**TV** settings. Set `"jukebox": true` in the launcher configuration to
+The Linux installer sets up music playback. If `mpv` is missing, it uses the
+system package manager and may prompt for sudo. It also installs a dedicated
+`yt-dlp` in the launcher’s data directory. Craps Night checks for a stable
+yt-dlp release at each launch and verifies its SHA-256 before replacing the
+executable. Offline launches can use the last installed version or a system
+copy. An explicit `CRAPSTV_YTDLP` service setting uses that executable.
+The phone host can enable **Music mode** under **TV** settings. Set `"jukebox": true` in the launcher configuration to
 enable Music mode by default when starting a new table. Restart the launcher
 when Craps Night is off after changing the launcher configuration.
 

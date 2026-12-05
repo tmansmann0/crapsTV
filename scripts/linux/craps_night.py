@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
 import urllib.request
 from urllib.parse import urlparse
 
@@ -63,6 +64,7 @@ class Night:
         self.releases = self.root / "releases"
         self.releases.mkdir(exist_ok=True)
         self.current = self.root / "current"
+        self.extractor = self.root / "bin" / "yt-dlp"
         self.app = self.browser = None
         self.splash = None
         self.splash_url = None
@@ -290,6 +292,18 @@ class Night:
             await asyncio.sleep(0.2)
         raise RuntimeError("Fullscreen browser window did not appear")
 
+    async def refresh_extractor(self):
+        if self.env.get("CRAPSTV_YTDLP"):
+            return
+        try:
+            result = await self.run(
+                sys.executable, Path(__file__).with_name("craps_music.py"), self.extractor,
+                capture=True, timeout=12,
+            )
+            logging.info("Craps Night music: %s", result)
+        except (OSError, RuntimeError, asyncio.TimeoutError):
+            logging.warning("Could not refresh yt-dlp; continuing with the available extractor")
+
     async def start(self):
         if self.app and self.app.returncode is None and self.browser and self.browser.returncode is None and self.splash_url:
             windows = await self.windows("crapstv-night")
@@ -301,11 +315,20 @@ class Night:
         await self.close_splash()
         self.status("checking")
         await self.open_splash()
-        release = await self.release()
+        music_update = asyncio.create_task(self.refresh_extractor())
+        try:
+            release = await self.release()
+            await music_update
+        finally:
+            if not music_update.done():
+                music_update.cancel()
+                await asyncio.gather(music_update, return_exceptions=True)
         port = int(self.config.get("port", 3000))
         url = f"http://127.0.0.1:{port}/"
         app_env = {**self.env, "PORT": str(port), "CRAPSTV_KIOSK": "1",
                    "CRAPSTV_HOSTNAME": self.config.get("hostname", "crapstv-tv")}
+        if self.extractor.is_file() and os.access(self.extractor, os.X_OK):
+            app_env.setdefault("CRAPSTV_YTDLP", str(self.extractor))
         if self.config.get("jukebox") is True:
             app_env["CRAPSTV_JUKEBOX"] = "1"
         self.status("starting", revision=release.name)
