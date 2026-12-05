@@ -36,6 +36,7 @@ import {
   X,
 } from "lucide-react";
 import { validBetChoices } from "./bet-options.js";
+import { chipDenomination } from "./chip-stack.js";
 import {
   HOUSE_RULES,
   activeTableHouseRulePass,
@@ -61,15 +62,12 @@ import "./phone-game.css";
 const LearnCenter = lazy(() => import("./LearnCenter.jsx"));
 const KEEP_TAB_ON_ROLL = ["drinks", "music", "house-rules"];
 
-const TRAY = [100, 500, 2500, 10000];
-const THUMBNAILS = [100, 500, 2500, 10000, 50000];
-const CHIP_TINT = {
-  100: "#eee8dc",
-  500: "#a9112e",
-  2500: "#087342",
-  10000: "#111722",
-  50000: "#6d36a5",
-};
+const BASE_TRAY = [100, 500, 2500, 10000];
+const HIGH_TRAY = [...BASE_TRAY, 100000];
+const TOP_TRAY = [...HIGH_TRAY, 1000000];
+const THUMBNAILS = [...BASE_TRAY, 50000, 100000, 1000000];
+const trayForBank = (bank) =>
+  bank >= 5_000_000 ? TOP_TRAY : bank >= 1_000_000 ? HIGH_TRAY : BASE_TRAY;
 const LINE_TYPES = ["pass", "dont", "come", "dontcome"];
 const BOARD_IDS = new Set(["pass", "dont", "come", "dontcome", "field"]);
 const FIELD_NUMBERS = [2, 3, 4, 9, 10, 11, 12];
@@ -91,11 +89,11 @@ const isPlaceRow = (row) => row.id.startsWith("place-");
 const isBoardRow = (row) => BOARD_IDS.has(row.id) || isPlaceRow(row);
 
 // A bundle is the list of chips the player tapped, so undo removes the last one.
-function chipsForAmount(amount) {
+function chipsForAmount(amount, bank) {
   if (amount <= 0 || amount % 100) return [];
   const chips = [];
   let remainder = amount;
-  for (const value of [...TRAY].reverse())
+  for (const value of [...trayForBank(bank)].reverse())
     while (remainder >= value) {
       chips.push(value);
       remainder -= value;
@@ -122,7 +120,7 @@ function Chip({ value, label }) {
       ) : (
         <span
           className="pg-chip-fallback"
-          style={{ "--tint": CHIP_TINT[value] }}
+          style={{ "--tint": chipDenomination(value).color }}
         />
       )}
       {label && <b className="pg-chip-label">{label}</b>}
@@ -385,9 +383,15 @@ function BetTile({
 }
 
 function Tray({ amount, bank, locked, onAdd, cue }) {
+  const tray = useRef(null);
+  const values = trayForBank(bank);
+  useLayoutEffect(() => {
+    const rack = tray.current;
+    rack.scrollLeft = rack.scrollWidth - rack.clientWidth;
+  }, [values]);
   return (
-    <div className="pg-tray" role="group" aria-label="Chip tray">
-      {TRAY.map((value) => (
+    <div ref={tray} className="pg-tray" role="group" aria-label="Chip tray">
+      {values.map((value) => (
         <button
           type="button"
           key={value}
@@ -1750,7 +1754,7 @@ export default function PhoneGame({
     [dragTarget, setDragTarget] = useState(undefined),
     [bundle, setBundle] = useState(() =>
       state.config.minBet <= player.bank
-        ? chipsForAmount(state.config.minBet)
+        ? chipsForAmount(state.config.minBet, player.bank)
         : [],
     );
   const [presentation, setPresentation] = useState(null);
@@ -1975,7 +1979,7 @@ export default function PhoneGame({
     setNotice(null);
   };
   const setAmount = (value) => {
-    setBundle(chipsForAmount(value));
+    setBundle(chipsForAmount(value, player.bank));
     setNotice(null);
   };
   const wagerTotal = (row, bets) =>

@@ -1037,7 +1037,12 @@ export function createTablePieces(
   function updatePreviews(state, players) {
     const key = JSON.stringify([
       layoutRevision,
-      players.map((p) => [p.id, p.seat, p.betPreview]),
+      players.map((p) => [
+        p.id,
+        p.seat,
+        p.betPreview,
+        p.betPreview?.amount && bankDisplay.banks.get(p.id)?.revision,
+      ]),
     ]);
     if (key === lastPreview) return;
     lastPreview = key;
@@ -1048,12 +1053,21 @@ export function createTablePieces(
         continue;
       const seat = layout(player),
         group = new THREE.Group();
-      const preparedSlot = seatStackSlot(seat, 7);
-      group.position.set(
-        preparedSlot[0],
-        seat.center[1] + 0.31,
-        preparedSlot[2],
+      const preparedSlotIndex = 7;
+      const preparedSlot = seatStackSlot(seat, preparedSlotIndex);
+      const stackTop = (bankLayoutCache[player.id] || []).reduce(
+        (top, chip) =>
+          chip.slot === preparedSlotIndex
+            ? Math.max(top, chipPoseBounds(chip).max[1])
+            : top,
+        preparedSlot[1],
       );
+      // Leave room for chips still descending into this bankroll slot.
+      preparedSlot[1] = Math.max(
+        preparedSlot[1] + 0.31,
+        stackTop + CHIP_LANDING_LIMITS.drop + 0.035,
+      );
+      group.position.fromArray(preparedSlot);
       group.add(
         chipFactory.createBatch(
           pileSpecs(preview.amount, {

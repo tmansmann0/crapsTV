@@ -7,6 +7,7 @@ import "../../src/style.css";
 
 let banks,
   wagers,
+  previews,
   transfers,
   publish,
   clock = 100000,
@@ -16,6 +17,7 @@ Scene.prototype.add = function (...objects) {
   objects.forEach((object) => {
     if (object.name === "Player bankrolls") banks = object;
     if (object.name === "Live wagers") wagers = object;
+    if (object.name === "Prepared bets") previews = object;
     if (object.name === "Chip transfers") transfers = object;
   });
   return add.apply(this, objects);
@@ -62,6 +64,9 @@ window.bankQA = {
         return { ...spec, matrix: matrix.toArray() };
       }),
       wagers: Object.values(wagers?.userData.layouts || {}).flat(),
+      prepared: previews?.children
+        .find((group) => group.children.some((child) => child.isSprite))
+        ?.position.toArray(),
       flights: (transfers?.children || [])
         .filter((group) => group.userData.flow)
         .map((group) => ({
@@ -79,6 +84,19 @@ window.bankQA = {
     game.place(state, player.id, "pass", amount);
     update();
     return clock;
+  },
+  previewFieldAtFullTray() {
+    clock += 1000;
+    Object.assign(state, game.createState("TRAYQA"));
+    game.join(state, "Host");
+    game.configure(state, state.adminId, { startingBank: 5_000_000 });
+    game.join(state, "Second");
+    game.join(state, "Third");
+    player = game.join(state, "Last");
+    game.start(state, state.adminId);
+    game.previewBet(state, player.id, 1900, "field", clock);
+    update();
+    return { at: clock, playerId: player.id };
   },
   credit(amount) {
     // An isolated fixture award exercises the production transfer planner and
