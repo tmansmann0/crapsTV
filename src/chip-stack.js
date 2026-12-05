@@ -7,7 +7,16 @@ export const CHIP_DENOMINATIONS = [
   { value: 100000, color: "#c28b0c", label: "$1,000" },
 ];
 
+// The phone can compose a $10,000 wager with a single tap. The table still
+// represents that amount with the physical denominations in its dealer rack.
+const TEN_THOUSAND_CHIP = {
+  value: 1000000,
+  color: "#167887",
+  label: "$10,000",
+};
+
 export function chipDenomination(value) {
+  if (value === TEN_THOUSAND_CHIP.value) return TEN_THOUSAND_CHIP;
   return (
     [...CHIP_DENOMINATIONS].reverse().find((d) => value >= d.value) ||
     CHIP_DENOMINATIONS[0]

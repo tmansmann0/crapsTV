@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "vite";
 import { chromium } from "@playwright/test";
+import { chipPoseBounds } from "../src/chip-character.js";
+import { CHIP_LANDING_LIMITS } from "../src/chip-landing.js";
 
 const server = await createServer({
   logLevel: "error",
@@ -167,6 +169,26 @@ try {
   assert.equal(
     full.chips.reduce((sum, c) => sum + c.denomination, 0),
     full.bank,
+  );
+  assert.deepEqual(errors, []);
+  const { at: previewAt, playerId } = await page.evaluate(() =>
+    window.bankQA.previewFieldAtFullTray(),
+  );
+  const { chips, prepared } = await seek(previewAt + 1000);
+  const stackBelow = chips.filter(
+    (chip) => chip.playerId === playerId && chip.slot === 7,
+  );
+  assert.equal(
+    stackBelow.length,
+    10,
+    "The last seat has a full stack under its draft",
+  );
+  const top = Math.max(
+    ...stackBelow.map((chip) => chipPoseBounds(chip).max[1]),
+  );
+  assert(
+    prepared[1] > top + CHIP_LANDING_LIMITS.drop,
+    "Ready chips clear the tray stack and incoming chips' landing height",
   );
   assert.deepEqual(errors, []);
   const report = {

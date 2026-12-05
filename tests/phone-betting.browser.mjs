@@ -41,6 +41,50 @@ try {
     const tile = (id) => page.locator(`[data-bet-id="${id}"]`);
     const bank = () =>
       page.evaluate(() => window.bettingFixture.state.players[0].bank);
+    const tray = page.getByRole("group", { name: "Chip tray" });
+    const chip = (value) =>
+      tray.getByRole("button", { name: `Add $${value} chip`, exact: true });
+    const setBank = (cents) =>
+      page.evaluate((value) => window.bettingFixture.bank(value), cents);
+    await setBank(999900);
+    await expect(chip("1")).toBeInViewport({ ratio: 0.98 });
+    await expect(chip("1,000")).toHaveCount(0);
+    await setBank(1000000);
+    await expect(chip("1,000")).toBeInViewport({ ratio: 0.98 });
+    await expect(chip("1")).not.toBeInViewport();
+    await expect(chip("5")).toBeInViewport({ ratio: 0.98 });
+    await setBank(4999900);
+    await expect(chip("10,000")).toHaveCount(0);
+    await setBank(5000000);
+    await expect(chip("10,000")).toBeInViewport({ ratio: 0.98 });
+    await expect(chip("5")).not.toBeInViewport();
+    await expect(chip("25")).toBeInViewport({ ratio: 0.98 });
+    await expect(chip("10,000").locator("img").first()).toHaveJSProperty(
+      "complete",
+      true,
+    );
+    assert(
+      await chip("10,000")
+        .locator("img")
+        .first()
+        .evaluate((img) => img.naturalWidth > 0),
+    );
+    await page.getByRole("button", { name: "Clear bundle" }).click();
+    await chip("10,000").click();
+    await expect(
+      page.getByRole("button", { name: /^Bundle of \$10,000/ }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Remove last chip" }).click();
+    await tray.evaluate((element) => {
+      element.scrollLeft = 0;
+    });
+    await expect(chip("1")).toBeInViewport({ ratio: 0.98 });
+    await setBank(5000100);
+    await expect(chip("1")).toBeInViewport({ ratio: 0.98 });
+    await setBank(1000000);
+    await expect(chip("1,000")).toBeInViewport({ ratio: 0.98 });
+    await expect(chip("10,000")).toHaveCount(0);
+    await page.evaluate(() => window.bettingFixture.reset());
     const initialBank = await bank();
     const initialFelt = await page.locator(".pg-felt").boundingBox();
     await page.evaluate(() => window.bettingFixture.teach(true));
