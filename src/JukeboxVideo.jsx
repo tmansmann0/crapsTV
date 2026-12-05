@@ -36,7 +36,7 @@ export default function JukeboxVideo({ video, onReport }) {
   const syncPlayback = useRef(null);
   report.current = onReport;
   paused.current = video.paused;
-  const { id, attempt } = video;
+  const { id, attempt, volume } = video;
 
   useEffect(() => {
     let disposed = false,
@@ -93,6 +93,7 @@ export default function JukeboxVideo({ video, onReport }) {
           events: {
             onReady(event) {
               readyPlayer = event.target;
+              if (Number.isFinite(volume)) readyPlayer.setVolume(volume);
               sync();
             },
             onStateChange(event) {
@@ -119,7 +120,7 @@ export default function JukeboxVideo({ video, onReport }) {
       player?.destroy();
       frame.remove();
     };
-  }, [id, attempt]);
+  }, [id, attempt, volume]);
 
   useEffect(() => syncPlayback.current?.(), [video.paused]);
 

@@ -281,6 +281,7 @@ test("a failed audio-only request tries the same song on the local TV before adv
   await next();
   const firstVideo = music("tv").video;
   assert.equal(firstVideo.id, first.id);
+  assert.equal(firstVideo.volume, 35);
   assert.equal(music("host").current.id, first.id);
   assert.equal(music("host").video, undefined);
   assert.equal(music("untrusted").video, undefined);
@@ -334,4 +335,104 @@ test("a failed audio-only request tries the same song on the local TV before adv
   assert.equal(player.bank, initial - 500);
   assert.equal(music("host").current, null);
   assert.match(music("host").notice, /Second track was skipped/);
+});
+
+async function preloadFixture(t) {
+  const third = { ...first, id: "2C3D4E5F6G7", title: "Third track" };
+  const launches = [];
+  function launch(track, paused) {
+    let finish;
+    const done = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const playback = {
+      track,
+      paused,
+      done,
+      finish,
+      stop() {
+        playback.stopped = true;
+        finish(null);
+      },
+      async setPaused(value) {
+        if (playback.promotionError) throw Error("IPC unavailable");
+        playback.paused = value;
+      },
+    };
+    launches.push(playback);
+    return playback;
+  }
+  const jukebox = new DesktopJukebox(
+    {
+      search: async () => [first, second, third],
+      play: (track) => launch(track, false),
+      preload: (track) => launch(track, true),
+    },
+    { enabled: true },
+  );
+  t.after(() => jukebox.close());
+  const player = { id: "player", name: "Player" };
+  await jukebox.search(player, "songs", () => true);
+  const request = (track, isHost = true) =>
+    jukebox.request(player, track.id, isHost, 500);
+  return { jukebox, launches, request, third };
+}
+
+test("only the next approved song is buffered and the same player resumes at the handoff", async (t) => {
+  const { jukebox, launches, request, third } = await preloadFixture(t);
+  jukebox.control({ action: "mode", mode: "approval" });
+  request(first);
+  request(second, false);
+  assert.equal(launches.length, 1);
+  request(third);
+  assert.equal(launches[1].track.id, third.id);
+  assert.equal(launches[1].paused, true);
+
+  jukebox.control({ action: "approve", trackId: second.id });
+  assert.equal(launches[1].stopped, true);
+  assert.equal(launches[2].track.id, second.id);
+  assert.equal(launches[2].paused, true);
+
+  jukebox.control({ action: "move-up", trackId: third.id });
+  assert.equal(launches[2].stopped, true);
+  assert.equal(launches[3].track.id, third.id);
+  assert.equal(launches[3].paused, true);
+  assert.equal(jukebox.current.id, first.id);
+  launches[0].finish(null);
+  await next();
+
+  assert.equal(jukebox.current.id, third.id);
+  assert.equal(launches[3].paused, false);
+  assert.equal(launches[4].track.id, second.id);
+  assert.equal(launches[4].paused, true);
+  assert.equal(launches.length, 5);
+  jukebox.control({ action: "clear" });
+  await next();
+  assert.equal(launches[3].stopped, true);
+  assert.equal(launches[4].stopped, true);
+  assert.equal(jukebox.current, null);
+});
+
+test("a failed speculative load or promotion is retried once through ordinary playback", async (t) => {
+  const { jukebox, launches, request, third } = await preloadFixture(t);
+  request(first);
+  request(second);
+  request(third);
+  launches[1].finish("Could not buffer");
+  await next();
+  assert.equal(jukebox.notice, null);
+  assert.equal(jukebox.queue.length, 2);
+  launches[0].finish(null);
+  await next();
+  assert.equal(launches[2].track.id, second.id);
+  assert.equal(launches[2].paused, false);
+  assert.equal(launches[3].track.id, third.id);
+  launches[3].promotionError = true;
+  launches[2].finish(null);
+  await next();
+  assert.equal(launches[3].stopped, true);
+  assert.equal(launches[4].track.id, third.id);
+  assert.equal(launches[4].paused, false);
+  assert.equal(jukebox.notice, null);
+  assert.equal(launches.length, 5);
 });
