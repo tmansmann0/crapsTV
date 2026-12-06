@@ -436,6 +436,12 @@ body:has(.pg-shell) {
   font-size: 13px;
 }
 
+.pg-detail-credit {
+  display: block;
+  color: var(--pg-muted);
+  font-size: 11px;
+}
+
 /* Main region */
 .pg-main {
   position: relative;
