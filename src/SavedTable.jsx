@@ -43,6 +43,7 @@ export default function SavedTable({
   connected,
   onResume,
   onReconnect,
+  onSessionHistory,
 }) {
   const [showCode, setShowCode] = useState(false);
   return (
@@ -62,6 +63,16 @@ export default function SavedTable({
             onClick={onResume}
           >
             Resume table <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        )}
+        {onSessionHistory && (
+          <button
+            type="button"
+            className="button outline"
+            disabled={!connected}
+            onClick={onSessionHistory}
+          >
+            Session history
           </button>
         )}
         {!player && (

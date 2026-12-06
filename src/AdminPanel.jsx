@@ -1134,6 +1134,7 @@ export default function AdminPanel({
   connected,
   confirm,
   onDisplayAction,
+  onSessionHistory,
   onTableAudio,
   musicSettings,
   onMusicSettings,
@@ -1434,6 +1435,16 @@ export default function AdminPanel({
                 <ChevronDown size={16} />
               </summary>
               <div>
+                {onSessionHistory && (
+                  <button
+                    type="button"
+                    className="button outline"
+                    disabled={!connected}
+                    onClick={onSessionHistory}
+                  >
+                    Session history
+                  </button>
+                )}
                 {state.saveSessionAvailable && (
                   <button
                     type="button"

@@ -313,6 +313,105 @@ test("bots drink for chips, approve top-ups, and complete assignments immediatel
   assert.equal(bot.buyIn, 1000);
   assert.equal(bot.bank, 375);
   assert.equal(state.drinkRequests.length, 0);
+  assert.deepEqual(
+    state.drinkLedger.entries.map(
+      ({ kind, from, to, unit, quantity, amount, resolution }) => [
+        kind,
+        from,
+        to,
+        unit,
+        quantity,
+        amount,
+        resolution.status,
+        resolution.method,
+        resolution.by,
+      ],
+    ),
+    [
+      [
+        "credit",
+        bot.id,
+        null,
+        "sip",
+        2,
+        1000,
+        "completed",
+        "bot-simulated",
+        bot.id,
+      ],
+      [
+        "offer",
+        bot.id,
+        guest.id,
+        "sip",
+        1,
+        625,
+        "completed",
+        "recipient-confirmed",
+        guest.id,
+      ],
+      [
+        "credit",
+        host.id,
+        null,
+        "sip",
+        2,
+        1000,
+        "completed",
+        "bot-verified",
+        bot.id,
+      ],
+      [
+        "offer",
+        host.id,
+        bot.id,
+        "sip",
+        1,
+        625,
+        "completed",
+        "bot-simulated",
+        bot.id,
+      ],
+    ],
+  );
+});
+
+test("the drink ledger retains canceled and declined requests beyond the activity feed", () => {
+  const { state, host, guest, observer } = table();
+  game.adjustBankroll(state, host.id, host.id, 10000);
+  function assignDrink(to) {
+    game.requestDrink(state, host.id, {
+      kind: "offer",
+      unit: "sip",
+      quantity: 2,
+      to,
+    });
+  }
+  const declined = requestCredit(state, host, "shot", 2);
+  game.respondToDrink(state, guest.id, declined, "decline");
+  const withdrawn = requestCredit(state, host, "shot", 1);
+  game.respondToDrink(state, host.id, withdrawn, "cancel");
+  assignDrink(guest.id);
+  game.leave(state, guest.id);
+  assignDrink(observer.id);
+  for (let n = 0; n < 50; n++)
+    game.adjustBankroll(state, host.id, host.id, 100);
+  assert(!state.log.some(({ type }) => type === "drink-offer"));
+  game.end(state, host.id);
+  assert.equal(state.drinkRequests.length, 0);
+  assert.deepEqual(
+    state.drinkLedger.entries.map(({ resolution }) => [
+      resolution.status,
+      resolution.method,
+      resolution.by,
+    ]),
+    [
+      ["declined", "peer-declined", guest.id],
+      ["canceled", "sender-canceled", host.id],
+      ["canceled", "player-left", guest.id],
+      ["canceled", "table-ended", host.id],
+    ],
+  );
 });
 
 test("the shared room takes the requester and prices from authoritative state", () => {
@@ -335,6 +434,10 @@ test("the shared room takes the requester and prices from authoritative state", 
   const request = hub.state.drinkRequests[0];
   assert.equal(request.amount, 500);
   assert.equal(request.from, host.id);
+  assert(!Object.hasOwn(inbox.guest.at(-1).state, "drinkLedger"));
+  const watcher = [];
+  hub.connect("watcher", (message) => watcher.push(message));
+  assert(!Object.hasOwn(watcher[0].state, "drinkLedger"));
   const nextRules = { ...DEFAULT_DRINKING_RULES, sipValue: 600 };
   hub.receive("guest", { type: "drinking-rules", rules: nextRules });
   assert.match(inbox.guest.at(-1).message, /table host/);
@@ -432,4 +535,9 @@ test("a pending top-up auto-approves once when a bot joins and the dice are down
   hub.broadcast();
   assert.equal(hub.state.drinkRequests.length, 0);
   assert.equal(hub.state.players[0].bank, DEFAULT_DRINKING_RULES.shotValue);
+  assert.equal(hub.state.drinkLedger.entries.length, 1);
+  const [entry] = hub.state.drinkLedger.entries;
+  assert.equal(entry.roll, 0);
+  assert.equal(entry.resolution.roll, 1);
+  assert.equal(entry.resolution.method, "bot-verified");
 });

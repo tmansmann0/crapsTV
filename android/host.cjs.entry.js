@@ -9,6 +9,7 @@ import QRCode from "qrcode";
 import serveStatic from "serve-static";
 import { RoomHub } from "../src/hub.js";
 import { fileRoomSave } from "../server/room-save-file.js";
+import { fileSessionArchive } from "../server/session-archive-file.js";
 
 globalThis.crypto ??= webcrypto;
 const root = process.argv[2] || process.cwd();
@@ -16,15 +17,16 @@ const port = Number(process.env.PORT || 3000);
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 // The package can replace its extracted payload on update. Saves are siblings
 // in the app's private files directory and do not depend on a payload version.
-const saveStore = fileRoomSave(
+const savePath =
   process.env.CRAPSTV_SAVE_PATH ||
-    path.resolve(root, "..", "crapstv-room.json"),
-);
+  path.resolve(root, "..", "crapstv-room.json");
+const saveStore = fileRoomSave(savePath);
+const archiveStore = fileSessionArchive(`${savePath}.sessions`);
 const restored = saveStore.load();
 const code =
   restored?.state.code ??
   Array.from(randomBytes(6), (b) => alphabet[b % alphabet.length]).join("");
-const hub = new RoomHub(code, { saveStore, restored });
+const hub = new RoomHub(code, { saveStore, archiveStore, restored });
 // The Android Node build has no ICU. Using the static-file middleware
 // directly keeps Express's Unicode-dependent router out of this bundle.
 const gameFiles = serveStatic(path.join(root, "dist"), { redirect: false });
@@ -153,9 +155,13 @@ wss.on("connection", (ws, req) => {
     }
   }
   const id = randomBytes(16).toString("hex");
-  hub.connect(id, (m) => {
-    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
-  });
+  hub.connect(
+    id,
+    (m) => {
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+    },
+    { localDisplay: isHost(req) },
+  );
   ws.on("message", (data) => {
     try {
       hub.receive(id, JSON.parse(data.toString()));

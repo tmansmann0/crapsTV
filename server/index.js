@@ -11,6 +11,7 @@ import { createLocalDiscovery } from "./local-discovery.js";
 import { runtimeOptions } from "./runtime-options.js";
 import { builtAppEntry, serveBuiltApp } from "./static-app.js";
 import { desktopSavePath, fileRoomSave } from "./room-save-file.js";
+import { fileSessionArchive } from "./session-archive-file.js";
 import { DesktopJukebox, nativeMusic } from "./desktop-jukebox.js";
 const { kiosk } = runtimeOptions();
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -20,7 +21,9 @@ const port = Number(process.env.PORT || 3000),
   app = express(),
   server = createServer(app);
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const saveStore = fileRoomSave(desktopSavePath(port));
+const savePath = desktopSavePath(port);
+const saveStore = fileRoomSave(savePath);
+const archiveStore = fileSessionArchive(`${savePath}.sessions`);
 const restored = saveStore.load();
 const code =
   restored?.state.code ??
@@ -38,7 +41,7 @@ const jukebox = desktopBuild
       { enabled: musicEnabled },
     )
   : null;
-const hub = new RoomHub(code, { saveStore, restored, jukebox });
+const hub = new RoomHub(code, { saveStore, archiveStore, restored, jukebox });
 let devServer;
 const devAllowedHosts = [];
 let resolveAppReady;

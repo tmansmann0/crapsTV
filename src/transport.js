@@ -1,6 +1,7 @@
 import { Peer } from "peerjs";
 import { RoomHub } from "./hub.js";
 import { readRoomSave } from "./room-save.js";
+import { browserSessionArchive } from "./session-archive.js";
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const SAVED_ONLINE_ROOM = "crapstv:saved-online-room";
 const onlineRoomStore = {
@@ -148,8 +149,11 @@ export function onlineTransport(
       hub = new RoomHub(code, {
         restored,
         saveStore: canSave ? onlineRoomStore : null,
+        archiveStore: globalThis.indexedDB
+          ? browserSessionArchive(globalThis.indexedDB)
+          : null,
       });
-      hub.connect("display", onMessage);
+      hub.connect("display", onMessage, { localDisplay: true });
       peer.on("connection", (c) => {
         c.on("open", () => {
           hub.connect(c.connectionId, (m) => c.send(m));

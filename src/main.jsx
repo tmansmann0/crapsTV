@@ -30,6 +30,8 @@ import HouseRuleShowcase, {
 import { DESKTOP_DISPLAY } from "./display-build.js";
 const TableScene = lazy(() => import("./Table3D.jsx"));
 const Jukebox = DESKTOP_DISPLAY ? lazy(() => import("./Jukebox.jsx")) : null;
+const SessionHistory = lazy(() => import("./SessionHistory.jsx"));
+const EMPTY_HISTORY = { sessions: null, archive: null, warning: "", error: "" };
 const JukeboxVideo = DESKTOP_DISPLAY
   ? lazy(() => import("./JukeboxVideo.jsx"))
   : null;
@@ -248,6 +250,9 @@ function App() {
     [settingsOpen, setSettingsOpen] = useState(false),
     [audioOpen, setAudioOpen] = useState(false),
     [adminAudio, setAdminAudio] = useState(null),
+    [archiveDevice, setArchiveDevice] = useState(false),
+    [historyOpen, setHistoryOpen] = useState(false),
+    [historyData, setHistoryData] = useState(EMPTY_HISTORY),
     [androidPanel, setAndroidPanel] = useState(null),
     [audioReady, setAudioReady] = useState(false),
     [audioSettings, setAudioSettings] = useState(loadTableAudioSettings),
@@ -272,7 +277,8 @@ function App() {
   useEffect(() => {
     if (!androidHost) return;
     const back = (event) => {
-      if (androidPanel) setAndroidPanel(null);
+      if (historyOpen) setHistoryOpen(false);
+      else if (androidPanel) setAndroidPanel(null);
       else if (audioOpen) setAudioOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
       else return;
@@ -280,7 +286,7 @@ function App() {
     };
     window.addEventListener("crapstv:back", back);
     return () => window.removeEventListener("crapstv:back", back);
-  }, [androidHost, androidPanel, audioOpen, settingsOpen]);
+  }, [androidHost, androidPanel, audioOpen, historyOpen, settingsOpen]);
   const confirmDialog = useRef(null);
   const chanceMotion = useRef({ samples: [], wake: null });
   useEffect(() => {
@@ -360,6 +366,9 @@ function App() {
     if (!session) return;
     setState(null);
     setPlayerId(null);
+    setArchiveDevice(false);
+    setHistoryOpen(false);
+    setHistoryData(EMPTY_HISTORY);
     const key = `crapstv:${session.code}`;
     let clockOffset = null,
       bestRoundTrip = Infinity,
@@ -421,6 +430,19 @@ function App() {
         setPlayerId(m.playerId);
         const old = getSaved(key) || {};
         save(key, { ...old, token: m.token, playerId: m.playerId });
+      } else if (m.type === "session-history-access") {
+        setArchiveDevice(m.device === true);
+      } else if (m.type === "session-history") {
+        setHistoryData((data) => ({
+          ...data,
+          sessions: m.sessions,
+          warning: m.warning,
+          error: "",
+        }));
+      } else if (m.type === "session-archive") {
+        setHistoryData((data) => ({ ...data, archive: m.archive, error: "" }));
+      } else if (m.type === "session-history-error") {
+        setHistoryData((data) => ({ ...data, error: m.message }));
       } else if (DESKTOP_DISPLAY && m.type === "jukebox-state") {
         setJukebox(m.jukebox);
         setMusicSearch((current) =>
@@ -647,6 +669,28 @@ function App() {
       ? "Older host: restart this server for current physics."
       : "";
   const visibleError = error || hostWarning;
+  const canReadHistory = !!(
+    state?.sessionArchiveAvailable &&
+    (archiveDevice || isAdmin)
+  );
+  const openHistory = () => {
+    setHistoryData(EMPTY_HISTORY);
+    setHistoryOpen(true);
+  };
+  const historyDialog = historyOpen && canReadHistory && (
+    <Suspense fallback={null}>
+      <SessionHistory
+        device={archiveDevice}
+        currentOnly={!archiveDevice}
+        data={historyData}
+        send={send}
+        onClose={() => {
+          setHistoryOpen(false);
+          setHistoryData(EMPTY_HISTORY);
+        }}
+      />
+    </Suspense>
+  );
   const musicAvailable = DESKTOP_DISPLAY && Array.isArray(jukebox?.queue);
   const musicEnabled = musicAvailable && jukebox.enabled;
   const sendMusic = (message) => {
@@ -694,6 +738,7 @@ function App() {
     if (kiosk && (action === "settings" || action === "audio")) return;
     if (action === "settings") setSettingsOpen((v) => !v);
     if (action === "audio") setAudioOpen(true);
+    if (action === "session-history" && canReadHistory) openHistory();
     if (action === "join") {
       if (androidHost) setAndroidPanel(session.joinOrigin ? "game" : "setup");
       else window.open(joinLink, "_blank", "noopener");
@@ -734,6 +779,7 @@ function App() {
           handheld={androidHost}
           settingsOpen={kiosk ? false : settingsOpen}
           hideSettings={kiosk}
+          canReadHistory={canReadHistory}
           joinURL={joinLink}
           fallbackJoinURL={fallbackJoinLink}
           tableAudio={tableAudio}
@@ -773,6 +819,9 @@ function App() {
                 Table settings
               </button>
               <button onClick={() => sceneAction("audio")}>Table audio</button>
+              {canReadHistory && (
+                <button onClick={openHistory}>Session history</button>
+              )}
               {androidHost && (
                 <button onClick={() => sceneAction("host-network")}>
                   Wi-Fi &amp; hosting
@@ -816,6 +865,20 @@ function App() {
             onClose={() => setAudioOpen(false)}
           />
         )}
+        {kiosk &&
+          archiveDevice &&
+          canReadHistory &&
+          state &&
+          (state.status !== "playing" || state.pausedAt) && (
+            <button
+              type="button"
+              className="kiosk-session-history"
+              onClick={openHistory}
+            >
+              Session history
+            </button>
+          )}
+        {historyDialog}
       </main>
     );
   return (
@@ -892,6 +955,7 @@ function App() {
           connected={status === "connected"}
           onResume={() => send({ type: "resume-session" })}
           onReconnect={reconnectSeat}
+          onSessionHistory={canReadHistory ? openHistory : null}
         />
       ) : !player ? (
         <Join
@@ -912,6 +976,11 @@ function App() {
               : "YOU’VE CASHED OUT"}
           </div>
           <Recap player={player} state={state} />
+          {canReadHistory && (
+            <button className="button outline" onClick={openHistory}>
+              Session history
+            </button>
+          )}
           <button
             className="text-button"
             onClick={() => (location.href = document.baseURI)}
@@ -936,6 +1005,7 @@ function App() {
           confirm={setConfirm}
           connected={status === "connected"}
           onDisplayAction={sceneAction}
+          onSessionHistory={canReadHistory ? openHistory : null}
           onTableAudio={() =>
             setAdminAudio(normalizeTableAudio(state.display?.audio))
           }
@@ -999,6 +1069,7 @@ function App() {
           </div>
         </dialog>
       )}
+      {historyDialog}
     </>
   );
 }
@@ -1081,6 +1152,7 @@ function Phone({
   confirm,
   connected,
   onDisplayAction,
+  onSessionHistory,
   onTableAudio,
   onMusic,
   musicArea,
@@ -1097,6 +1169,7 @@ function Phone({
     connected,
     confirm,
     onDisplayAction,
+    onSessionHistory,
     onTableAudio,
     musicSettings,
     onMusicSettings,
