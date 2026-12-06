@@ -15,6 +15,11 @@ import {
 } from "./betting-window.js";
 import { normalizeBotOptions } from "./bot-options.js";
 import {
+  createDrinkLedger,
+  recordDrinkRequest,
+  resolveDrinkRequest,
+} from "./drink-ledger.js";
+import {
   forgetDrinkPlayer,
   rememberBotRoll,
   rememberDrinkAssignment,
@@ -166,6 +171,7 @@ const assert = (test, message) => {
   if (!test) throw new Error(message);
 };
 export function createState(code = "LOCAL") {
+  const createdAt = Date.now();
   return {
     code,
     physicsVersion: PHYSICS_VERSION,
@@ -189,6 +195,7 @@ export function createState(code = "LOCAL") {
     },
     players: [],
     drinkRequests: [],
+    drinkLedger: createDrinkLedger(createdAt),
     adminId: null,
     shooterId: null,
     point: null,
@@ -204,7 +211,7 @@ export function createState(code = "LOCAL") {
     bonus: {},
     houseHand: newHouseHand(),
     log: [],
-    createdAt: Date.now(),
+    createdAt,
     endedAt: null,
   };
 }
@@ -215,8 +222,10 @@ export function net(p) {
   const { added = 0, removed = 0 } = p.bankrollAdjustments ?? {};
   return equity(p) - p.buyIn - added + removed;
 }
-export function snapshot(state) {
-  return structuredClone(state);
+export function snapshot(state, { includeDrinkLedger = true } = {}) {
+  if (includeDrinkLedger) return structuredClone(state);
+  const { drinkLedger, ...visible } = state;
+  return structuredClone(visible);
 }
 /** This table excludes directly opposing entry bets; other casino hedges remain legal. */
 export function betConflict(player, betId) {
@@ -1089,24 +1098,23 @@ export function requestDrink(
     (request) => request.from === id && request.kind === kind,
   );
   let amount;
+  let verifier;
+  let recipient;
   if (kind === "credit") {
     amount = drinkAmount(rules, unit, quantity, kind);
     assert(!player.bot, "Bots earn chips from simulated drinks.");
     assert(!pending, "You already have a pending top-up.");
     assert(to === null, "Top-ups can be verified by any other player.");
-    const bot = drinkVerificationBot(s.players);
-    if (bot) {
-      verifyDrinkTopUp(s, player, bot, amount, unit);
-      return;
-    }
+    verifier = drinkVerificationBot(s.players);
     assert(
-      s.players.some((p) => p.id !== id && p.connected && !p.left && !p.bot),
+      verifier ||
+        s.players.some((p) => p.id !== id && p.connected && !p.left && !p.bot),
       "Another connected player must verify your top-up.",
     );
   } else {
     assert(!pending, "Your last drink assignment is still open.");
     assert(to !== id, "Choose someone else for the drink assignment.");
-    const recipient = drinkPlayer(s, to);
+    recipient = drinkPlayer(s, to);
     amount = drinkAmount(rules, unit, quantity, kind, recipient);
     // Older phones displayed a flat price. Allow it only when it still matches.
     const shownCost =
@@ -1137,12 +1145,16 @@ export function requestDrink(
       `${player.name} assigned a drink to ${recipient.name}.`,
       "drink-offer",
     );
-    if (recipient.bot) {
-      completeAssignedDrink(s, recipient, unit, quantity);
-      return;
-    }
   }
-  requests.push({ id: uid(), kind, unit, quantity, amount, from: id, to });
+  const request = { id: uid(), kind, unit, quantity, amount, from: id, to };
+  if (verifier) {
+    verifyDrinkTopUp(s, player, verifier, request);
+  } else if (recipient?.bot) {
+    completeAssignedDrink(s, recipient, request);
+  } else {
+    recordDrinkRequest(s, request);
+    requests.push(request);
+  }
 }
 
 function recordBotDrink(bot, unit, quantity) {
@@ -1169,7 +1181,8 @@ function resetDrinkOfferCount(player, unit) {
   if (player.drinkOfferCounts) delete player.drinkOfferCounts[unit];
 }
 
-function verifyDrinkTopUp(s, player, verifier, amount, unit) {
+function verifyDrinkTopUp(s, player, verifier, request) {
+  const { amount, unit } = request;
   creditDrink(
     s,
     player,
@@ -1177,6 +1190,13 @@ function verifyDrinkTopUp(s, player, verifier, amount, unit) {
     verifier.bot ? "Automatic drink top-up" : "Verified chip top-up",
   );
   resetDrinkOfferCount(player, unit);
+  resolveDrinkRequest(
+    s,
+    request,
+    "completed",
+    verifier.bot ? "bot-verified" : "peer-verified",
+    verifier.id,
+  );
   log(
     s,
     `${verifier.name} ${verifier.bot ? "automatically approved" : "verified"} ${money(amount)} in chips for ${player.name}.`,
@@ -1184,8 +1204,16 @@ function verifyDrinkTopUp(s, player, verifier, amount, unit) {
   );
 }
 
-function completeAssignedDrink(s, recipient, unit, quantity) {
+function completeAssignedDrink(s, recipient, request) {
+  const { unit, quantity } = request;
   if (recipient.bot) recordBotDrink(recipient, unit, quantity);
+  resolveDrinkRequest(
+    s,
+    request,
+    "completed",
+    recipient.bot ? "bot-simulated" : "recipient-confirmed",
+    recipient.id,
+  );
   log(
     s,
     `${recipient.name} completed their assigned drink.`,
@@ -1215,7 +1243,7 @@ export function resolvePendingBotDrinks(s) {
         (player) => player.id === request.from && !player.bot,
       );
       if (!sender || !canCreditDrink(sender, request.amount)) return true;
-      verifyDrinkTopUp(s, sender, bot, request.amount, request.unit);
+      verifyDrinkTopUp(s, sender, bot, request);
       return false;
     }
     if (request.kind !== "offer") return true;
@@ -1223,7 +1251,7 @@ export function resolvePendingBotDrinks(s) {
       (player) => player.id === request.to && player.bot,
     );
     if (!recipient) return true;
-    completeAssignedDrink(s, recipient, request.unit, request.quantity);
+    completeAssignedDrink(s, recipient, request);
     return false;
   });
 }
@@ -1238,6 +1266,16 @@ export function simulateBotDrink(s, id, unit, quantity) {
   creditDrink(s, bot, amount, "Simulated drink top-up");
   resetDrinkOfferCount(bot, unit);
   recordBotDrink(bot, unit, quantity);
+  const request = {
+    id: uid(),
+    kind: "credit",
+    from: id,
+    to: null,
+    unit,
+    quantity,
+    amount,
+  };
+  resolveDrinkRequest(s, request, "completed", "bot-simulated", id);
   log(
     s,
     `${bot.name} took ${drinkDescription(unit, quantity)} in simulation for ${money(amount)} in chips.`,
@@ -1252,13 +1290,15 @@ export function respondToDrink(s, id, requestId, response) {
   const index =
     s.drinkRequests?.findIndex((request) => request.id === requestId) ?? -1;
   assert(index >= 0, "That request has already been closed.");
-  const { kind, from, to, amount, unit, quantity } = s.drinkRequests[index];
+  const request = s.drinkRequests[index];
+  const { kind, from, to } = request;
   if (kind === "offer") {
     assert(id === to, "Only the assigned player can complete this drink.");
     assert(response === "complete", "Assigned drinks must be completed.");
-    completeAssignedDrink(s, responder, unit, quantity);
+    completeAssignedDrink(s, responder, request);
   } else if (response === "cancel") {
     assert(id === from, "Only the sender can cancel this request.");
+    resolveDrinkRequest(s, request, "canceled", "sender-canceled", id);
   } else {
     assert(
       response === "accept" || response === "decline",
@@ -1269,7 +1309,9 @@ export function respondToDrink(s, id, requestId, response) {
     if (response === "accept") {
       const sender = drinkPlayer(s, from);
       assert(!sender.bot, "Bots earn chips from simulated drinks.");
-      verifyDrinkTopUp(s, sender, responder, amount, unit);
+      verifyDrinkTopUp(s, sender, responder, request);
+    } else {
+      resolveDrinkRequest(s, request, "declined", "peer-declined", id);
     }
   }
   s.drinkRequests.splice(index, 1);
@@ -1914,9 +1956,12 @@ export function leave(s, id) {
       (playerId) => playerId !== id,
     );
   if (s.drinkRequests?.length)
-    s.drinkRequests = s.drinkRequests.filter((request) =>
-      request.kind === "credit" ? request.from !== id : request.to !== id,
-    );
+    s.drinkRequests = s.drinkRequests.filter((request) => {
+      const owner = request.kind === "credit" ? request.from : request.to;
+      if (owner !== id) return true;
+      resolveDrinkRequest(s, request, "canceled", "player-left", id);
+      return false;
+    });
   p.leftAt = Date.now();
   p.history.push({
     roll: s.rolls.length,
@@ -1942,6 +1987,8 @@ export function end(s, id) {
     p.bets = [];
   }
   s.status = "ended";
+  for (const request of s.drinkRequests)
+    resolveDrinkRequest(s, request, "canceled", "table-ended", id);
   s.drinkRequests = [];
   s.botRollAt = null;
   s.aim = null;

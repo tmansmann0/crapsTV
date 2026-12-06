@@ -81,7 +81,7 @@ export class RoomHub {
     });
     send({
       type: "state",
-      state: game.snapshot(this.state),
+      state: game.snapshot(this.state, { includeDrinkLedger: false }),
       sentAt: Date.now(),
     });
     this.sendJukebox(id);
@@ -156,7 +156,7 @@ export class RoomHub {
     this.scheduleBots();
     const message = {
       type: "state",
-      state: game.snapshot(this.state),
+      state: game.snapshot(this.state, { includeDrinkLedger: false }),
       sentAt: Date.now(),
     };
     for (const id of this.clients.keys()) this.send(id, message);
@@ -466,11 +466,15 @@ export class RoomHub {
           );
         const settle = () => {
           if (announceSettlement) {
-            const preview = game.finishRoll(game.snapshot(state), undefined, {
-              chanceRolls,
-              preview: true,
-              deferHouseRules: true,
-            });
+            const preview = game.finishRoll(
+              game.snapshot(state, { includeDrinkLedger: false }),
+              undefined,
+              {
+                chanceRolls,
+                preview: true,
+                deferHouseRules: true,
+              },
+            );
             // Resolve in settlement order. A payout from one check can make a
             // later check eligible, so inspect the updated preview each time.
             const pending = preview.houseRuleAttempts?.find(
