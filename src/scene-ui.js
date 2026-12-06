@@ -303,12 +303,16 @@ export function createSceneUI(renderer, onAction) {
       ["ui-size", "UI size", uiSize === "large" ? "LARGE" : "COMPACT"],
       ["labels", "Labels", labelMotion.toUpperCase()],
       ["audio", "Table audio", "›"],
+      ...(current.canReadHistory
+        ? [["session-history", "Session history", "›"]]
+        : []),
     ];
     const rowsPerColumn = p.w > 540 ? 5 : rows.length;
     const columnWidth = p.w > 540 ? p.w / 2 : p.w;
+    const rowHeight = Math.min(76, Math.floor((p.h - 92) / rowsPerColumn));
     rows.forEach(([action, label, value], i) => {
       const x = Math.floor(i / rowsPerColumn) * columnWidth;
-      const y = 92 + (i % rowsPerColumn) * 76;
+      const y = 92 + (i % rowsPerColumn) * rowHeight;
       c.strokeStyle = C.line;
       c.beginPath();
       c.moveTo(x + 26, y - 10);
@@ -322,7 +326,7 @@ export function createSceneUI(renderer, onAction) {
         x,
         y: y - 10,
         w: columnWidth,
-        h: 76,
+        h: rowHeight,
         action,
       });
     });
@@ -825,6 +829,7 @@ export function createSceneUI(renderer, onAction) {
       next.error,
       next.cameraMode,
       next.settingsOpen,
+      next.canReadHistory,
       next.hideSettings,
       next.sceneLoading,
       next.graphics,

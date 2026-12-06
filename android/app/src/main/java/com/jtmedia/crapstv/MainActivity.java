@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -19,13 +20,20 @@ import android.view.WindowManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 public class MainActivity extends Activity {
   private static final String HOST = "http://127.0.0.1:3000";
   private static final int WIFI_PERMISSION = 41;
+  private static final int RECAP_DOCUMENT = 42;
+  private static final int RECAP_CHUNK = 64 * 1024;
+  private static final int MAX_RECAP_BASE64 = 90 * 1024 * 1024;
   private static final String STARTUP = """
       <!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
       <title>CrapsTV</title><style>
@@ -44,6 +52,7 @@ public class MainActivity extends Activity {
   private WebView web;
   private boolean pendingHotspot;
   private boolean ready;
+  private OutputStream recapOutput;
 
   @Override
   public void onCreate(Bundle state) {
@@ -54,6 +63,7 @@ public class MainActivity extends Activity {
     web.setBackgroundColor(0xff091a13);
     web.getSettings().setJavaScriptEnabled(true);
     web.getSettings().setDomStorageEnabled(true);
+    web.getSettings().setUserAgentString(web.getSettings().getUserAgentString() + " CrapsTVAndroid");
     web.getSettings().setAllowFileAccess(false);
     web.getSettings().setAllowContentAccess(false);
     web.setWebViewClient(new WebViewClient() {
@@ -166,7 +176,82 @@ public class MainActivity extends Activity {
       case "/stop":
         service("STOP");
         break;
+      case "/recap-download":
+        chooseRecapDocument(destination.getQueryParameter("name"));
+        break;
     }
+  }
+
+  private void chooseRecapDocument(String name) {
+    if (recapOutput != null || name == null
+        || !name.matches("CrapsTV-[A-Z2-9]{6}-[0-9]{1,16}-(?:play-cards\\.zip|session\\.json|The-Last-Roll\\.(?:mp4|webm))"))
+      return;
+    String mime;
+    if (name.endsWith(".zip")) mime = "application/zip";
+    else if (name.endsWith(".json")) mime = "application/json";
+    else mime = name.endsWith(".mp4") ? "video/mp4" : "video/webm";
+    try {
+      Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+      intent.addCategory(Intent.CATEGORY_OPENABLE);
+      intent.setType(mime);
+      intent.putExtra(Intent.EXTRA_TITLE, name);
+      startActivityForResult(intent, RECAP_DOCUMENT);
+    } catch (ActivityNotFoundException error) {
+      finishRecapDownload(false);
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int request, int result, Intent data) {
+    super.onActivityResult(request, result, data);
+    if (request != RECAP_DOCUMENT) return;
+    if (result != RESULT_OK || data == null || data.getData() == null) {
+      web.evaluateJavascript("delete window.crapsTVRecapBytes", null);
+      return;
+    }
+    try {
+      recapOutput = getContentResolver().openOutputStream(data.getData(), "w");
+      if (recapOutput == null) throw new IOException("No document stream");
+      writeRecapChunk(0);
+    } catch (IOException error) {
+      finishRecapDownload(false);
+    }
+  }
+
+  private void writeRecapChunk(int offset) {
+    if (recapOutput == null) return;
+    if (offset > MAX_RECAP_BASE64 || web.getUrl() == null || !web.getUrl().startsWith(HOST + "/")) {
+      finishRecapDownload(false);
+      return;
+    }
+    web.evaluateJavascript("window.crapsTVRecapBytes?.slice(" + offset + "," + (offset + RECAP_CHUNK) + ")",
+        (json) -> {
+          if (recapOutput == null) return;
+          try {
+            Object value = new JSONTokener(json).nextValue();
+            if (!(value instanceof String)) throw new IOException("Recap is unavailable");
+            String chunk = (String) value;
+            if (chunk.isEmpty()) {
+              finishRecapDownload(offset > 0);
+              return;
+            }
+            recapOutput.write(Base64.decode(chunk, Base64.DEFAULT));
+            writeRecapChunk(offset + chunk.length());
+          } catch (Exception error) {
+            finishRecapDownload(false);
+          }
+        });
+  }
+
+  private void finishRecapDownload(boolean saved) {
+    try {
+      if (recapOutput != null) recapOutput.close();
+    } catch (IOException error) {
+      saved = false;
+    }
+    recapOutput = null;
+    web.evaluateJavascript("delete window.crapsTVRecapBytes", null);
+    Toast.makeText(this, saved ? "Recap saved" : "Could not save recap", Toast.LENGTH_SHORT).show();
   }
 
   private void service(String action) {
@@ -249,6 +334,10 @@ public class MainActivity extends Activity {
   @Override
   public void onDestroy() {
     handler.removeCallbacksAndMessages(null);
+    try {
+      if (recapOutput != null) recapOutput.close();
+    } catch (IOException ignored) {}
+    recapOutput = null;
     web.destroy();
     super.onDestroy();
   }

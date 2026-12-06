@@ -719,6 +719,7 @@ export function start(s, id) {
   admin(s, id);
   assert(s.status === "lobby", "This session has already started.");
   s.status = "playing";
+  s.startedAt = Date.now();
   openBettingWindow(s);
   log(s, "Table is open. Place your bets!", "start");
 }

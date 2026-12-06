@@ -21,6 +21,11 @@ import {
 import { planBotActions } from "./bot-strategies.js";
 import { DEFAULT_BOT_ROLL_DELAY_SECONDS } from "./betting-window.js";
 import { captureRoomSave } from "./room-save.js";
+import {
+  captureSessionArchive,
+  sessionArchiveId,
+  sessionArchiveSummary,
+} from "./session-archive.js";
 import { restoreJukeboxSettings } from "./jukebox-settings.js";
 
 const HOUSE_RULE_ROLL_TIMEOUT_MS = 18000;
@@ -34,11 +39,14 @@ export class RoomHub {
       rollDelay = 2500,
       timers = {},
       saveStore = null,
+      archiveStore = null,
       restored = null,
       jukebox = null,
     } = {},
   ) {
     this.saveStore = saveStore;
+    this.archiveStore = archiveStore;
+    this.archiveError = null;
     this.jukebox = jukebox;
     this.state = restored?.state ?? this.newState(code);
     if (jukebox) {
@@ -47,11 +55,12 @@ export class RoomHub {
       jukebox.onBalance = (playerId, amount) =>
         game.adjustSongChips(this.state, playerId, amount);
       jukebox.onChange = (balanceChanged) => {
-        if (balanceChanged && !this.closed) this.broadcast();
+        if (balanceChanged && !this.closed) this.broadcast(true);
         for (const id of this.clients.keys()) this.sendJukebox(id);
       };
     }
     if (saveStore) this.state.saveSessionAvailable = true;
+    this.state.sessionArchiveAvailable = !!archiveStore;
     this.bettingRemainingMs = restored?.bettingRemainingMs ?? 0;
     this.clients = new Map();
     this.tokens = new Map(restored?.tokens);
@@ -65,10 +74,12 @@ export class RoomHub {
     this.setTimer = timers.setTimeout ?? globalThis.setTimeout;
     this.clearTimer = timers.clearTimeout ?? globalThis.clearTimeout;
     if (restored) this.restoreBotDecisions(restored.completedBots);
+    if (restored) this.archiveSession();
   }
   newState(code) {
     const state = game.createState(code);
     if (this.saveStore) state.saveSessionAvailable = true;
+    state.sessionArchiveAvailable = !!this.archiveStore;
     return state;
   }
   connect(id, send, { localDisplay = false } = {}) {
@@ -84,6 +95,8 @@ export class RoomHub {
       state: game.snapshot(this.state, { includeDrinkLedger: false }),
       sentAt: Date.now(),
     });
+    if (this.archiveStore)
+      send({ type: "session-history-access", device: localDisplay });
     this.sendJukebox(id);
   }
   sendJukebox(id) {
@@ -151,9 +164,77 @@ export class RoomHub {
       /* disconnected transport is cleaned up by its owner */
     }
   }
-  broadcast() {
+  archiveSession() {
+    if (!this.archiveStore || this.state.status === "lobby") return;
+    const failure = () => {
+      this.archiveError = "This device could not save session history.";
+    };
+    try {
+      const write = this.archiveStore.write(captureSessionArchive(this.state));
+      if (write)
+        void write.then(() => {
+          this.archiveError = null;
+        }, failure);
+      else this.archiveError = null;
+    } catch {
+      failure();
+    }
+  }
+  canReadHistory(client) {
+    return !!(
+      client.localDisplay ||
+      (client.playerId === this.state.adminId &&
+        this.state.players.some(
+          (p) => p.id === client.playerId && !p.left && !p.bot,
+        ))
+    );
+  }
+  async sendSessionHistory(id, client, message) {
+    const state = this.state;
+    const currentId = sessionArchiveId(state);
+    try {
+      if (!this.archiveStore || !this.canReadHistory(client))
+        throw Error(
+          "Only the table admin or hosting device can open session history.",
+        );
+      let reply;
+      if (message.type === "session-history") {
+        const sessions = client.localDisplay
+          ? await this.archiveStore.list()
+          : [];
+        const summaries = sessions.filter((item) => item.id !== currentId);
+        if (state.status !== "lobby")
+          summaries.push(sessionArchiveSummary(state));
+        reply = {
+          type: "session-history",
+          sessions: summaries.sort((a, b) => b.startedAt - a.startedAt),
+          warning: this.archiveError,
+        };
+      } else {
+        if (message.sessionId !== currentId && !client.localDisplay)
+          throw Error(
+            "Open session history on the hosting device to see earlier tables.",
+          );
+        const archive =
+          message.sessionId === currentId && state.status !== "lobby"
+            ? captureSessionArchive(state)
+            : await this.archiveStore.read(message.sessionId);
+        if (!archive) throw Error("That session is no longer available.");
+        reply = { type: "session-archive", archive };
+      }
+      if (this.state !== state || !this.canReadHistory(client))
+        throw Error(
+          "Session history access changed. Open it again to refresh.",
+        );
+      this.send(id, reply);
+    } catch (error) {
+      this.send(id, { type: "session-history-error", message: error.message });
+    }
+  }
+  broadcast(durable = false) {
     game.resolvePendingBotDrinks(this.state);
     this.scheduleBots();
+    if (durable) this.archiveSession();
     const message = {
       type: "state",
       state: game.snapshot(this.state, { includeDrinkLedger: false }),
@@ -194,6 +275,10 @@ export class RoomHub {
         throw Error("Invalid message.");
       const { type } = message,
         s = this.state;
+      if (type === "session-history" || type === "session-archive") {
+        void this.sendSessionHistory(id, c, message);
+        return;
+      }
       if (type === "house-rule-display") {
         c.chanceDisplay = message.visible === true;
         if (
@@ -363,7 +448,9 @@ export class RoomHub {
           this.jukebox?.reset();
         } else throw Error("Unknown table action.");
       }
-      this.broadcast();
+      this.broadcast(
+        !["watch", "aim", "bet-preview", "roll", "reset"].includes(type),
+      );
     } catch (error) {
       // Preparation is ephemeral; a stale preview must never look like a failed wager.
       if (message?.type === "bet-preview") return;
@@ -486,7 +573,7 @@ export class RoomHub {
             }
           }
           game.finishRoll(state, undefined, { chanceRolls });
-          this.broadcast();
+          this.broadcast(true);
         };
         settle();
       }, this.rollDelay);
@@ -811,7 +898,7 @@ export class RoomHub {
         this.botTurn.retryAt = now + 1000;
       }
     }
-    this.broadcast();
+    this.broadcast(true);
   }
   close() {
     this.closed = true;
