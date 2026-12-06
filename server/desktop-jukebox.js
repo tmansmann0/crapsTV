@@ -120,7 +120,7 @@ export function nativeMusic({
               : []),
             `--script-opt=ytdl_hook-ytdl_path=${ytdlp}`,
             "--ytdl-format=bestaudio/best",
-            "--ytdl-raw-options=ignore-config=,no-playlist=,socket-timeout=8,retries=0",
+            "--ytdl-raw-options=ignore-config=,no-playlist=,check-formats=,socket-timeout=8,retries=0",
             `--ytdl-raw-options-append=js-runtimes=node:${process.execPath}`,
             "--",
             `https://www.youtube.com/watch?v=${track.id}`,
