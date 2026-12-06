@@ -865,6 +865,19 @@ function App() {
             onClose={() => setAudioOpen(false)}
           />
         )}
+        {kiosk &&
+          archiveDevice &&
+          canReadHistory &&
+          state &&
+          (state.status !== "playing" || state.pausedAt) && (
+            <button
+              type="button"
+              className="kiosk-session-history"
+              onClick={openHistory}
+            >
+              Session history
+            </button>
+          )}
         {historyDialog}
       </main>
     );
