@@ -79,6 +79,38 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    // The per-wager bank credit and roll net are different on mixed results.
+    await page.evaluate(() =>
+      window.payoutFixture.reset({ pass: 1000, field: 600 }),
+    );
+    await expect(bank).toHaveAttribute("data-bank-value", "98400");
+    await page.evaluate(() => window.payoutFixture.begin());
+    await page.evaluate(() => window.payoutFixture.finish());
+    await expect(payout).toContainText("$20");
+    await expect(payout).toHaveCount(0);
+    await expect(bank).toHaveAttribute("data-bank-value", "100400");
+    await page
+      .getByRole("button", { name: /Last roll 7.*Show details/ })
+      .click();
+    const details = page.locator(".pg-detail");
+    await expect(
+      details.locator("dt").getByText("Net this roll"),
+    ).toBeVisible();
+    await expect(
+      details.locator("dd").getByText("+$4", { exact: true }).first(),
+    ).toBeVisible();
+    const passResult = details
+      .getByRole("listitem")
+      .filter({ hasText: "Pass line" });
+    await expect(
+      passResult.getByText("$20 to bank", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      passResult.getByText("win +$10", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      details.getByRole("listitem").filter({ hasText: "Field" }),
+    ).toContainText("lose −$6");
     // Both line and odds pay; odds stay anchored in their own lane after closing.
     await page.evaluate(() => window.payoutFixture.reset({ kind: "odds" }));
     await page.evaluate(() => window.payoutFixture.begin());

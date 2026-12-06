@@ -1437,7 +1437,7 @@ function RollOutcome({
       className={`pg-strip is-result is-${roll.kind}`}
       aria-expanded={expanded}
       aria-label={`Last roll ${roll.total}. ${roll.message} ${
-        delta ? `Your change ${signed(delta)}.` : ""
+        delta ? `Net this roll ${signed(delta)}.` : ""
       } Show details.`}
       onClick={onToggle}
     >
@@ -1480,6 +1480,11 @@ function RollDetail({ state, player, settled, outcomes }) {
   const roll = state.lastRoll;
   const others = roll.events.filter((e) => e.playerId !== player.id);
   const delta = roll.events.find((e) => e.playerId === player.id)?.delta || 0;
+  const credits = new Map(
+    (roll.presentation?.transfers || [])
+      .filter((move) => move.playerId === player.id && move.to.kind === "bank")
+      .map((move) => [move.betId, move.amount]),
+  );
   return (
     <div className="pg-detail">
       <div className="pg-detail-head">
@@ -1492,7 +1497,7 @@ function RollDetail({ state, player, settled, outcomes }) {
       </div>
       <dl>
         <div>
-          <dt>Your change</dt>
+          <dt>Net this roll</dt>
           <dd className={delta > 0 ? "is-up" : delta < 0 ? "is-down" : ""}>
             {delta ? signed(delta) : "$0"}
           </dd>
@@ -1507,15 +1512,25 @@ function RollDetail({ state, player, settled, outcomes }) {
           <h3>Your bets</h3>
           <ul>
             {outcomes.length
-              ? outcomes.map((o, i) => (
-                  <li key={i}>
-                    <span>{o.label || o.name}</span>
-                    <b>
-                      {o.result}
-                      {o.delta ? ` ${signed(o.delta)}` : ""}
-                    </b>
-                  </li>
-                ))
+              ? outcomes.map((outcome, index) => {
+                  const credit = credits.get(outcome.betId);
+                  return (
+                    <li key={outcome.betId || index}>
+                      <span>
+                        {outcome.label || outcome.name}
+                        {credit > 0 && (
+                          <small className="pg-detail-credit">
+                            {money(credit)} to bank
+                          </small>
+                        )}
+                      </span>
+                      <b>
+                        {outcome.result}
+                        {outcome.delta ? " " + signed(outcome.delta) : ""}
+                      </b>
+                    </li>
+                  );
+                })
               : settled.map((item) => (
                   <li key={item.id}>
                     <span>
