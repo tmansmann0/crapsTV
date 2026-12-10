@@ -55,7 +55,7 @@
     "react-dom": "^19.0.0",
     "serve-static": "2.2.1",
     "three": "^0.180.0",
-    "ws": "^8.18.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
