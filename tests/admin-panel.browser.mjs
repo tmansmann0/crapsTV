@@ -237,6 +237,10 @@ try {
     .fill("20");
   await page.getByLabel(/Enable .Finish drink./).check();
   await page.getByLabel("Finish drink value ($)", { exact: true }).fill("60");
+  await expect(
+    page.getByLabel("Escalate drink assignment prices"),
+  ).toBeChecked();
+  await page.getByLabel("Price multiplier per drink").fill("1.75");
   await page.evaluate(() => window.adminQA.rolling(true));
   await expect(savePrices).toBeDisabled();
   await page.evaluate(() => window.adminQA.rolling(false));
@@ -253,6 +257,8 @@ try {
         finishValue: 6000,
         finishEnabled: true,
         offerMarkup: 20,
+        offerEscalationEnabled: true,
+        offerEscalationMultiplier: 175,
       },
     },
   );
