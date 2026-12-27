@@ -9,6 +9,10 @@ import QRCode from "qrcode";
 import serveStatic from "serve-static";
 import { RoomHub } from "../src/hub.js";
 import { fileRoomSave } from "../server/room-save-file.js";
+import {
+  PlayerProfiles,
+  playerProfileRoute,
+} from "../server/player-profiles.js";
 import { fileSessionArchive } from "../server/session-archive-file.js";
 
 globalThis.crypto ??= webcrypto;
@@ -26,7 +30,8 @@ const restored = saveStore.load();
 const code =
   restored?.state.code ??
   Array.from(randomBytes(6), (b) => alphabet[b % alphabet.length]).join("");
-const hub = new RoomHub(code, { saveStore, archiveStore, restored });
+const profiles = new PlayerProfiles(`${savePath}.profiles`);
+const hub = new RoomHub(code, { saveStore, archiveStore, restored, profiles });
 // The Android Node build has no ICU. Using the static-file middleware
 // directly keeps Express's Unicode-dependent router out of this bundle.
 const gameFiles = serveStatic(path.join(root, "dist"), { redirect: false });
@@ -99,19 +104,22 @@ async function pair(req, res, url) {
 }
 
 const server = createServer((req, res) => {
-  if (req.method !== "GET" && req.method !== "HEAD")
-    return send(res, 405, "text/plain", "Method not allowed");
   let url;
   try {
     url = new URL(req.url, "http://127.0.0.1");
   } catch {
     return send(res, 400, "text/plain", "Invalid request");
   }
+  if (url.pathname === playerProfileRoute)
+    return profiles.handle(req, res, (session) => hub.signOutProfile(session));
+  if (req.method !== "GET" && req.method !== "HEAD")
+    return send(res, 405, "text/plain", "Method not allowed");
   if (url.pathname === "/api/config") {
     const address = origin(status());
     res.setHeader("Cache-Control", "no-store");
     return json(res, {
       local: true,
+      profiles: true,
       code,
       kiosk: false,
       joinOrigin: address,
@@ -160,7 +168,7 @@ wss.on("connection", (ws, req) => {
     (m) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
     },
-    { localDisplay: isHost(req) },
+    { localDisplay: isHost(req), profileSession: profiles.session(req) },
   );
   ws.on("message", (data) => {
     try {

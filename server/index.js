@@ -11,6 +11,7 @@ import { createLocalDiscovery } from "./local-discovery.js";
 import { runtimeOptions } from "./runtime-options.js";
 import { builtAppEntry, serveBuiltApp } from "./static-app.js";
 import { desktopSavePath, fileRoomSave } from "./room-save-file.js";
+import { PlayerProfiles, playerProfileRoute } from "./player-profiles.js";
 import { fileSessionArchive } from "./session-archive-file.js";
 import { DesktopJukebox, nativeMusic } from "./desktop-jukebox.js";
 const { kiosk } = runtimeOptions();
@@ -41,7 +42,17 @@ const jukebox = desktopBuild
       { enabled: musicEnabled },
     )
   : null;
-const hub = new RoomHub(code, { saveStore, archiveStore, restored, jukebox });
+const profiles = new PlayerProfiles(`${savePath}.profiles`);
+const hub = new RoomHub(code, {
+  saveStore,
+  archiveStore,
+  restored,
+  jukebox,
+  profiles,
+});
+app.all(playerProfileRoute, (req, res) =>
+  profiles.handle(req, res, (session) => hub.signOutProfile(session)),
+);
 let devServer;
 const devAllowedHosts = [];
 let resolveAppReady;
@@ -63,7 +74,7 @@ const discovery = createLocalDiscovery({
 });
 app.get("/api/config", async (_req, res) => {
   await appReady;
-  res.json({ local: true, code, kiosk, ...discovery.config() });
+  res.json({ local: true, profiles: true, code, kiosk, ...discovery.config() });
 });
 const wss = new WebSocketServer({ server, path: "/socket", maxPayload: 8192 });
 wss.on("connection", (ws, req) => {
@@ -96,7 +107,7 @@ wss.on("connection", (ws, req) => {
         ws.send(JSON.stringify({ ...message, appEntry }));
       } else ws.send(JSON.stringify(message));
     },
-    { localDisplay },
+    { localDisplay, profileSession: profiles.session(req) },
   );
   ws.on("message", (data) => {
     try {

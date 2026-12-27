@@ -1,0 +1,66 @@
+.modal.profile-dialog {
+  width: min(420px, calc(100% - 28px));
+  padding: 20px;
+  border: 1px solid #cfc5a7;
+  border-radius: 18px;
+  background: #fbf7eb;
+  color: #1a2a20;
+}
+
+.profile-dialog::backdrop {
+  background: rgb(15 29 21 / 65%);
+}
+
+.profile-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.modal.profile-dialog h2,
+.modal.profile-dialog p {
+  margin: 0;
+}
+
+.modal.profile-dialog h2 {
+  font-size: clamp(24px, 7vw, 30px);
+}
+
+.profile-dialog form {
+  display: grid;
+  gap: 14px;
+}
+
+.profile-dialog form label:not(.profile-remember) {
+  display: grid;
+  gap: 5px;
+}
+
+.profile-dialog form input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 16px;
+}
+
+.profile-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-dialog [role="alert"] {
+  color: #952e28;
+}
+
+.profile-switch,
+.join-ticket .profile-button {
+  margin-top: 14px;
+}
+
+.profile-button {
+  min-height: 40px;
+}

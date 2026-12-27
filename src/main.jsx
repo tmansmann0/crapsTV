@@ -56,6 +56,7 @@ import DiceThrow from "./DiceThrow.jsx";
 import AdminPanel from "./AdminPanel.jsx";
 import TableAudioDialog from "./TableAudioDialog.jsx";
 import SavedTable, { ReconnectSeat } from "./SavedTable.jsx";
+import PlayerProfile, { ProfileButton } from "./PlayerProfile.jsx";
 import { normalizeTableAudio } from "./table-audio-settings.js";
 import { SUSPENSION_BUFFER_MS } from "./house-rule-fling.js";
 import AndroidHostPanel from "./AndroidHostPanel.jsx";
@@ -256,6 +257,9 @@ function App() {
     [androidPanel, setAndroidPanel] = useState(null),
     [audioReady, setAudioReady] = useState(false),
     [audioSettings, setAudioSettings] = useState(loadTableAudioSettings),
+    [profile, setProfile] = useState(null),
+    [profileOpen, setProfileOpen] = useState(false),
+    [profileRevision, setProfileRevision] = useState(0),
     [jukebox, setJukebox] = useState(null),
     [jukeboxOpen, setJukeboxOpen] = useState(false),
     [musicSearch, setMusicSearch] = useState(EMPTY_MUSIC_SEARCH),
@@ -263,6 +267,7 @@ function App() {
     [joinName, setJoinName] = useState(""),
     [joinCode, setJoinCode] = useState(initialCode),
     [confirm, setConfirm] = useState(null);
+  const joinAfterProfile = useRef(false);
   const androidHost = session?.android && location.hostname === "127.0.0.1";
   useEffect(() => {
     if (!androidHost || view !== "tv" || session.joinOrigin) return;
@@ -293,7 +298,8 @@ function App() {
     if (confirm) confirmDialog.current?.showModal();
   }, [confirm]);
   const transport = useRef(null),
-    errorTimer = useRef(null);
+    errorTimer = useRef(null),
+    transportRoom = useRef(null);
   const toast = (message) => {
     setError(message);
     clearTimeout(errorTimer.current);
@@ -310,6 +316,7 @@ function App() {
           joinOrigin: local.joinOrigin,
           lanOrigin: local.lanOrigin,
           kiosk: local.kiosk === true,
+          profiles: local.profiles === true,
           android: local.android === true,
         });
         setJoinCode(local.code);
@@ -364,11 +371,15 @@ function App() {
   }, [androidHost, view]);
   useEffect(() => {
     if (!session) return;
-    setState(null);
-    setPlayerId(null);
-    setArchiveDevice(false);
-    setHistoryOpen(false);
-    setHistoryData(EMPTY_HISTORY);
+    const scope = `${session.kind}:${session.code}`;
+    if (transportRoom.current !== scope) {
+      transportRoom.current = scope;
+      setState(null);
+      setPlayerId(null);
+      setArchiveDevice(false);
+      setHistoryOpen(false);
+      setHistoryData(EMPTY_HISTORY);
+    }
     const key = `crapstv:${session.code}`;
     let clockOffset = null,
       bestRoundTrip = Infinity,
@@ -426,6 +437,12 @@ function App() {
             current ? { ...current, clockOffsetMs: clockOffset } : current,
           );
         }
+      } else if (m.type === "profile-state") {
+        setProfile(m.profile);
+      } else if (m.type === "profile-seat-required") {
+        setPlayerId(null);
+        save(key, null);
+        toast("Sign in with your PIN to return to this seat.");
       } else if (m.type === "welcome") {
         setPlayerId(m.playerId);
         const old = getSaved(key) || {};
@@ -456,6 +473,11 @@ function App() {
         setMusicSearch((current) =>
           current.queueing === m.trackId ? EMPTY_MUSIC_SEARCH : current,
         );
+      } else if (DESKTOP_DISPLAY && m.type === "jukebox-playlist-queued") {
+        setMusicSearch((current) => ({
+          ...current,
+          notice: `Queued ${m.count} ${m.count === 1 ? "song" : "songs"} from your playlist.`,
+        }));
       } else if (DESKTOP_DISPLAY && m.type === "jukebox-results") {
         setMusicSearch({ ...EMPTY_MUSIC_SEARCH, tracks: m.tracks });
       } else if (DESKTOP_DISPLAY && m.type === "jukebox-error") {
@@ -487,14 +509,15 @@ function App() {
       if (value === "connected") {
         clockStarted = false;
         const saved = getSaved(key);
-        if (saved?.token)
+        if (saved?.token || joinAfterProfile.current) {
+          joinAfterProfile.current = false;
           transport.current?.send({
             type: "join",
             code: session.code,
-            token: saved.token,
-            name: saved.name || "Player",
+            token: saved?.token,
+            name: saved?.name || "Player",
           });
-        else transport.current?.send({ type: "watch" });
+        } else transport.current?.send({ type: "watch" });
       }
     };
     transport.current =
@@ -513,7 +536,7 @@ function App() {
       transport.current?.close();
       transport.current = null;
     };
-  }, [session?.kind, session?.code]);
+  }, [session?.kind, session?.code, profileRevision]);
   useEffect(() => {
     if (!DESKTOP_DISPLAY || session?.kind !== "local" || status !== "connected")
       return;
@@ -607,7 +630,8 @@ function App() {
     isAdmin = playerId && state?.adminId === playerId;
   function join(e) {
     e?.preventDefault();
-    if (!joinName.trim()) {
+    const name = profile?.name ?? joinName.trim();
+    if (!name) {
       toast("Add your name to take a seat.");
       return;
     }
@@ -617,7 +641,7 @@ function App() {
       return;
     }
     if (!session) {
-      save(`crapstv:${code}`, { name: joinName.trim() });
+      save(`crapstv:${code}`, { name });
       setSession({ kind: "online-join", code });
       setView("phone");
       return;
@@ -628,11 +652,11 @@ function App() {
     }
     save(`crapstv:${code}`, {
       ...(getSaved(`crapstv:${code}`) || {}),
-      name: joinName.trim(),
+      name,
     });
     send({
       type: "join",
-      name: joinName.trim(),
+      name,
       code,
       token: getSaved(`crapstv:${code}`)?.token,
     });
@@ -652,6 +676,22 @@ function App() {
     }
   }, [status, state?.code]);
   const roomCode = state?.code || session?.code || "";
+  const profileControls = session?.profiles && (
+    <ProfileButton profile={profile} onClick={() => setProfileOpen(true)} />
+  );
+  function completeProfile(action) {
+    setProfileOpen(false);
+    if (action === "sign-out") {
+      setError("");
+      save(`crapstv:${roomCode}`, null);
+      setProfile(null);
+      setPlayerId(null);
+      setJukeboxOpen(false);
+      setMusicSearch(EMPTY_MUSIC_SEARCH);
+    }
+    joinAfterProfile.current = action !== "sign-out";
+    setProfileRevision((value) => value + 1);
+  }
   const savedSeat =
     state?.pausedAt && player ? getSaved("crapstv:" + roomCode) : null;
   const reconnectSeat = (token) =>
@@ -701,6 +741,7 @@ function App() {
         : {
             ...current,
             error: "",
+            notice: "",
             queueing:
               message.type === "jukebox-request"
                 ? message.trackId
@@ -719,6 +760,9 @@ function App() {
           isHost={isAdmin}
           connected={status === "connected"}
           bank={player?.bank ?? 0}
+          playerId={player?.id}
+          library={profile?.library}
+          profileControls={profileControls}
           playing={state?.status === "playing"}
           inline={inline}
           send={sendMusic}
@@ -951,17 +995,27 @@ function App() {
         <SavedTable
           player={player}
           isAdmin={isAdmin}
-          token={savedSeat?.playerId === playerId ? savedSeat.token : null}
+          token={
+            !profile && savedSeat?.playerId === playerId
+              ? savedSeat.token
+              : null
+          }
           connected={status === "connected"}
           onResume={() => send({ type: "resume-session" })}
           onReconnect={reconnectSeat}
+          profileControls={profileControls}
+          onProfileRejoin={
+            profile ? () => send({ type: "join", code: roomCode }) : null
+          }
           onSessionHistory={canReadHistory ? openHistory : null}
         />
       ) : !player ? (
         <Join
           state={state}
-          name={joinName}
+          name={profile?.name ?? joinName}
           setName={setJoinName}
+          profile={profile}
+          profileControls={profileControls}
           code={joinCode}
           setCode={setJoinCode}
           join={join}
@@ -1013,6 +1067,7 @@ function App() {
           fallbackJoinURL={fallbackJoinLink}
           onMusic={musicEnabled ? () => setJukeboxOpen(true) : undefined}
           musicArea={renderMusic(true)}
+          profileControls={profileControls}
           musicSettings={musicAvailable ? jukebox : null}
           onMusicSettings={(settings) =>
             sendMusic({ type: "jukebox-control", action: "settings", settings })
@@ -1070,6 +1125,14 @@ function App() {
         </dialog>
       )}
       {historyDialog}
+      {profileOpen && (
+        <PlayerProfile
+          profile={profile}
+          initialName={player?.name ?? joinName}
+          onClose={() => setProfileOpen(false)}
+          onComplete={completeProfile}
+        />
+      )}
     </>
   );
 }
@@ -1082,6 +1145,8 @@ function Join({
   join,
   connected,
   reconnectSeat,
+  profile,
+  profileControls,
 }) {
   return (
     <main className="join-page">
@@ -1103,6 +1168,7 @@ function Join({
               <input
                 autoComplete="nickname"
                 value={name}
+                readOnly={!!profile}
                 maxLength={20}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Alex"
@@ -1128,10 +1194,12 @@ function Join({
               <p id="join-code-help">Shown on the main screen.</p>
             </div>
             <button className="button dark join-submit" type="submit">
-              Join <ArrowRight size={18} aria-hidden="true" />
+              {profile ? "Join with profile" : "Join"}{" "}
+              <ArrowRight size={18} aria-hidden="true" />
             </button>
           </form>
         )}
+        {profileControls}
         {state?.saveSessionAvailable &&
           state.status !== "ended" &&
           state.players.some((player) => !player.left && !player.bot) && (
@@ -1156,6 +1224,7 @@ function Phone({
   onTableAudio,
   onMusic,
   musicArea,
+  profileControls,
   musicSettings,
   onMusicSettings,
   serverError,
@@ -1194,6 +1263,7 @@ function Phone({
           Cash out & leave
         </button>
       )}
+      {profileControls}
     </details>
   );
 
@@ -1247,7 +1317,7 @@ function Phone({
           <Music2 size={18} /> Music requests
         </button>
       )}
-      {!isAdmin && settingsArea}
+      {isAdmin ? profileControls : settingsArea}
     </main>
   );
 }

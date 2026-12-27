@@ -289,19 +289,41 @@ export class DesktopJukebox {
     }
   }
 
-  request(player, id, isHost, quotedCost) {
+  findTrack(playerId, id) {
+    if (this.current?.id === id) return this.current;
+    const queued = this.queue.find((entry) => entry.id === id);
+    if (queued) return queued;
+    const result = this.searches.get(playerId);
+    return result?.expires > Date.now()
+      ? result.tracks.find((entry) => entry.id === id)
+      : null;
+  }
+
+  request(player, id, isHost, quotedCost, savedTrack) {
     this.requireRequests();
-    const result = this.searches.get(player.id);
-    const track =
-      result?.expires > Date.now()
-        ? result.tracks.find((entry) => entry.id === id)
-        : null;
+    const track = savedTrack ?? this.findTrack(player.id, id);
     if (!track) throw Error("Search again to request this track.");
-    if (this.current?.id === id || this.queue.some((entry) => entry.id === id))
-      throw Error("That track is already queued.");
+    this.requestTracks(player, [track], isHost, quotedCost);
+  }
+
+  requestTracks(player, tracks, isHost, quotedCost) {
+    this.requireRequests();
+    const ids = new Set(tracks.map(({ id }) => id));
     if (
-      this.queue.length >= MAX_JUKEBOX_QUEUE ||
-      this.queue.filter((entry) => entry.requesterId === player.id).length >=
+      !ids.size ||
+      ids.size !== tracks.length ||
+      ids.has(this.current?.id) ||
+      this.queue.some((entry) => ids.has(entry.id))
+    )
+      throw Error(
+        tracks.length === 1
+          ? "That track is already queued."
+          : "Those tracks are already queued.",
+      );
+    if (
+      this.queue.length + tracks.length > MAX_JUKEBOX_QUEUE ||
+      this.queue.filter((entry) => entry.requesterId === player.id).length +
+        tracks.length >
         this.settings.limit
     )
       throw Error(
@@ -312,14 +334,17 @@ export class DesktopJukebox {
       throw Error(
         "The song price changed. Review the new price and try again.",
       );
-    this.changeBalance(player.id, -cost);
-    this.queue.push({
-      ...track,
-      requesterId: player.id,
-      requester: player.name,
-      cost,
-      pending: this.settings.mode === "approval" && !isHost,
-    });
+
+    this.changeBalance(player.id, -cost * tracks.length);
+    for (const track of tracks) {
+      this.queue.push({
+        ...track,
+        requesterId: player.id,
+        requester: player.name,
+        cost,
+        pending: this.settings.mode === "approval" && !isHost,
+      });
+    }
     this.advance();
     this.publish();
   }

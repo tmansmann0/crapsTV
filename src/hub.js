@@ -27,6 +27,11 @@ import {
   sessionArchiveSummary,
 } from "./session-archive.js";
 import { restoreJukeboxSettings } from "./jukebox-settings.js";
+import {
+  editLibrary,
+  libraryTrack,
+  playlistRequestTracks,
+} from "./music-library.js";
 
 const HOUSE_RULE_ROLL_TIMEOUT_MS = 18000;
 const chanceSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -42,13 +47,16 @@ export class RoomHub {
       archiveStore = null,
       restored = null,
       jukebox = null,
+      profiles = null,
     } = {},
   ) {
     this.saveStore = saveStore;
     this.archiveStore = archiveStore;
     this.archiveError = null;
     this.jukebox = jukebox;
+    this.profiles = profiles;
     this.state = restored?.state ?? this.newState(code);
+    this.profileSeats = new Map(profiles?.seats(sessionArchiveId(this.state)));
     if (jukebox) {
       if (this.state.jukeboxSettings)
         jukebox.settings = restoreJukeboxSettings(this.state.jukeboxSettings);
@@ -82,11 +90,12 @@ export class RoomHub {
     state.sessionArchiveAvailable = !!this.archiveStore;
     return state;
   }
-  connect(id, send, { localDisplay = false } = {}) {
+  connect(id, send, { localDisplay = false, profileSession = null } = {}) {
     this.clients.set(id, {
       send,
       playerId: null,
       localDisplay,
+      profileSession,
       window: Date.now(),
       count: 0,
     });
@@ -97,7 +106,103 @@ export class RoomHub {
     });
     if (this.archiveStore)
       send({ type: "session-history-access", device: localDisplay });
+    this.sendProfile(id);
     this.sendJukebox(id);
+  }
+  profile(client) {
+    return this.profiles?.resolve(client.profileSession) ?? null;
+  }
+  sendProfile(id) {
+    if (!this.profiles) return;
+    const client = this.clients.get(id);
+    if (!client) return;
+    const profile = this.profile(client);
+    this.send(id, {
+      type: "profile-state",
+      profile: profile
+        ? { name: profile.name, library: profile.library }
+        : null,
+    });
+  }
+  joinSeat(id, client, message, profile) {
+    const state = this.state;
+    if (message.code !== state.code)
+      throw Error("That room code doesn’t match.");
+    const active = (seatId) =>
+      state.players.some(
+        (seat) => seat.id === seatId && !seat.bot && !seat.left,
+      );
+    const profileSeat =
+      profile &&
+      [...this.profileSeats].find(
+        ([seatId, profileId]) => profileId === profile.id && active(seatId),
+      )?.[0];
+    let playerId = profileSeat || client.playerId;
+    if (!active(playerId) && typeof message.token === "string")
+      playerId = this.tokens.get(message.token);
+    if (active(playerId)) {
+      const owner = this.profileSeats.get(playerId);
+      if (owner && owner !== profile?.id) {
+        this.send(id, { type: "profile-seat-required" });
+        return false;
+      }
+    } else {
+      if (message.reclaim === true)
+        throw Error("That reconnect code did not match a seat at this table.");
+      if (state.pausedAt)
+        throw Error("This table is saved. Wait for the host to resume play.");
+      if (profile) {
+        // Publish the new seat only after its profile association is saved.
+        const draft = {
+          ...state,
+          players: [...state.players],
+          log: [...state.log],
+        };
+        playerId = game.join(draft, profile.name).id;
+        this.linkProfileSeat(profile, playerId);
+        Object.assign(state, draft);
+      } else playerId = game.join(state, message.name).id;
+      this.tokens.set(game.uid(), playerId);
+    }
+    if (profile && !this.profileSeats.has(playerId)) {
+      this.linkProfileSeat(profile, playerId);
+      for (const [otherId, other] of this.clients)
+        if (
+          otherId !== id &&
+          other.playerId === playerId &&
+          this.profile(other)?.id !== profile.id
+        ) {
+          other.playerId = null;
+          this.send(otherId, { type: "profile-seat-required" });
+        }
+    }
+    if (
+      client.playerId &&
+      client.playerId !== playerId &&
+      ![...this.clients.values()].some(
+        (other) => other !== client && other.playerId === client.playerId,
+      )
+    )
+      game.changeConnection(state, client.playerId, false);
+    client.playerId = playerId;
+    game.changeConnection(state, playerId, true);
+    this.send(id, {
+      type: "welcome",
+      playerId,
+      token: [...this.tokens].find(([, value]) => value === playerId)?.[0],
+    });
+    this.sendJukebox(id);
+    return true;
+  }
+  linkProfileSeat(profile, playerId) {
+    try {
+      this.profiles.linkSeat(profile, sessionArchiveId(this.state), playerId);
+    } catch {
+      throw Error(
+        "Could not link your seat. Check the host’s storage and try again.",
+      );
+    }
+    this.profileSeats.set(playerId, profile.id);
   }
   sendJukebox(id) {
     if (!this.jukebox) return;
@@ -112,7 +217,8 @@ export class RoomHub {
   }
   async receiveJukebox(id, message) {
     const room = this.state;
-    const playerId = this.clients.get(id)?.playerId;
+    const client = this.clients.get(id);
+    const playerId = client?.playerId;
     const player = room.players.find(
       (seat) => seat.id === playerId && !seat.left && !seat.bot,
     );
@@ -126,7 +232,49 @@ export class RoomHub {
     try {
       if (!this.jukebox) throw Error("The desktop jukebox is unavailable.");
       if (!stillJoined()) throw Error("Join an open table to use the jukebox.");
-      if (message.type === "jukebox-search") {
+      const profile = this.profile(client);
+      if (message.type === "jukebox-library") {
+        if (!profile) throw Error("Sign in with a PIN to use your library.");
+        const track =
+          libraryTrack(profile.library, message.trackId) ??
+          this.jukebox.findTrack(playerId, message.trackId);
+        if (message.trackId && message.value !== false && !track)
+          throw Error("Search again to find this track.");
+        this.profiles.changeLibrary(client.profileSession, (library) =>
+          editLibrary(library, message, track),
+        );
+        for (const [otherId, other] of this.clients)
+          if (this.profile(other)?.id === profile.id) this.sendProfile(otherId);
+      } else if (message.type === "jukebox-playlist") {
+        const playlist = profile?.library.playlists.find(
+          ({ id }) => id === message.playlistId,
+        );
+        if (!playlist) throw Error("Open a playlist from your library first.");
+        const tracks = playlistRequestTracks(
+          playlist,
+          this.jukebox.snapshot(true),
+          player,
+          room.status === "playing",
+        );
+        if (!tracks.length)
+          throw Error("There’s no room to queue songs from this playlist.");
+        if (
+          !Array.isArray(message.trackIds) ||
+          tracks.length !== message.trackIds.length ||
+          tracks.some((track, index) => track.id !== message.trackIds[index])
+        )
+          throw Error("The queue changed. Review the songs and try again.");
+        this.jukebox.requestTracks(
+          player,
+          tracks,
+          playerId === room.adminId,
+          message.cost,
+        );
+        this.send(id, {
+          type: "jukebox-playlist-queued",
+          count: tracks.length,
+        });
+      } else if (message.type === "jukebox-search") {
         const tracks = await this.jukebox.search(
           player,
           message.query,
@@ -141,6 +289,7 @@ export class RoomHub {
           message.trackId,
           playerId === room.adminId,
           message.cost,
+          profile ? libraryTrack(profile.library, message.trackId) : null,
         );
         this.send(id, { type: "jukebox-queued", trackId: message.trackId });
       } else {
@@ -258,9 +407,34 @@ export class RoomHub {
     const display = [...this.clients].find(([, client]) => client.videoReady);
     this.jukebox?.setVideoDisplay(display?.[0] ?? null);
   }
+  signOutProfile(session) {
+    for (const [id, client] of this.clients)
+      if (client.profileSession === session)
+        this.clearProfileSession(id, client);
+  }
+  clearProfileSession(id, client) {
+    client.profileSession = null;
+    this.sendProfile(id);
+    const playerId = client.playerId;
+    if (!this.profileSeats.has(playerId)) return;
+    client.playerId = null;
+    if (
+      ![...this.clients.values()].some((other) => other.playerId === playerId)
+    ) {
+      game.changeConnection(this.state, playerId, false);
+      this.broadcast();
+    }
+    this.send(id, { type: "profile-seat-required" });
+    this.sendJukebox(id);
+  }
   receive(id, message) {
     const c = this.clients.get(id);
     if (!c) return;
+    const owner = this.profileSeats.get(c.playerId);
+    if (owner && this.profile(c)?.id !== owner) {
+      this.clearProfileSession(id, c);
+      return;
+    }
     if (message?.type === "house-rule-motion") {
       this.receiveHouseRuleMotion(c, message);
       return;
@@ -302,6 +476,8 @@ export class RoomHub {
       if (
         type === "jukebox-search" ||
         type === "jukebox-request" ||
+        type === "jukebox-library" ||
+        type === "jukebox-playlist" ||
         type === "jukebox-control"
       ) {
         void this.receiveJukebox(id, message);
@@ -321,45 +497,7 @@ export class RoomHub {
         return;
       }
       if (type === "join") {
-        if (message.code !== s.code)
-          throw Error("That room code doesn’t match.");
-        if (s.players.some((p) => p.id === c.playerId && !p.left && !p.bot)) {
-          this.send(id, {
-            type: "welcome",
-            playerId: c.playerId,
-            token: [...this.tokens].find(([, v]) => v === c.playerId)?.[0],
-          });
-          this.sendJukebox(id);
-          return;
-        }
-        let pid =
-          typeof message.token === "string"
-            ? this.tokens.get(message.token)
-            : null;
-        if (pid && s.players.some((p) => p.id === pid && !p.left && !p.bot)) {
-          c.playerId = pid;
-          game.changeConnection(s, pid, true);
-          this.send(id, {
-            type: "welcome",
-            playerId: pid,
-            token: message.token,
-          });
-        } else {
-          if (message.reclaim === true)
-            throw Error(
-              "That reconnect code did not match a seat at this table.",
-            );
-          if (s.pausedAt)
-            throw Error(
-              "This table is saved. Wait for the host to resume play.",
-            );
-          const p = game.join(s, message.name);
-          const token = game.uid();
-          this.tokens.set(token, p.id);
-          c.playerId = p.id;
-          this.send(id, { type: "welcome", playerId: p.id, token });
-        }
-        this.sendJukebox(id);
+        if (!this.joinSeat(id, c, message, this.profile(c))) return;
       } else if (type === "watch") {
         /* The display is a spectator and never claims the first admin seat. */
       } else {
@@ -444,6 +582,7 @@ export class RoomHub {
           this.botWindows.clear();
           this.botTurn = null;
           this.tokens.clear();
+          this.profileSeats.clear();
           for (const client of this.clients.values()) client.playerId = null;
           for (const clientId of this.clients.keys())
             this.send(clientId, { type: "reset" });

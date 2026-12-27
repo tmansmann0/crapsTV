@@ -279,7 +279,7 @@
   font-size: 11px;
   font-weight: 500;
 }
-.jukebox-management[open] summary > svg:last-child {
+.jukebox-management[open] > summary > svg:last-child {
   transform: rotate(180deg);
 }
 .jukebox-mode {
@@ -302,4 +302,105 @@
 .jukebox button.jukebox-clear {
   margin: 0 10px 10px;
   color: #922a23;
+}
+
+.jukebox-profile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.jukebox-track-actions {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.jukebox-action-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.jukebox button.jukebox-button[aria-pressed="true"],
+.jukebox button.jukebox-icon[aria-pressed="true"] {
+  background: #e5ebd8;
+}
+
+.jukebox [aria-pressed="true"] svg {
+  fill: #c7a255;
+}
+
+.jukebox-now .jukebox-track-actions button {
+  color: var(--jk-paper);
+  border-color: #fffaf050;
+}
+
+.jukebox-now .jukebox-track-actions button[aria-pressed="true"] {
+  color: var(--jk-felt);
+}
+
+.jukebox-playlist-picker,
+.jukebox-playlist-picker label,
+.jukebox-playlist-queue {
+  display: grid;
+  gap: 6px;
+}
+
+.jukebox-playlist-picker {
+  width: min(100%, 320px);
+  padding-top: 7px;
+}
+
+.jukebox-playlist-picker input,
+.jukebox-playlist-picker select {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid var(--jk-rule);
+  border-radius: 8px;
+  background: var(--jk-paper);
+  color: var(--jk-ink);
+  font-size: 16px;
+}
+
+.jukebox-library-content {
+  padding: 0 10px 10px;
+}
+
+.jukebox-playlist {
+  margin-top: 10px;
+  padding: 0 8px 8px;
+  border: 1px solid var(--jk-rule);
+  border-radius: 9px;
+}
+
+.jukebox-playlist summary {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding-inline: 0;
+  overflow-wrap: anywhere;
+}
+
+.jukebox-playlist[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.jukebox-playlist-queue {
+  justify-items: start;
+}
+
+.jukebox-playlist-queue small {
+  font-size: 12px;
+  color: var(--jk-muted);
+}
+
+.jukebox .playlist-remove {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 6px;
 }
