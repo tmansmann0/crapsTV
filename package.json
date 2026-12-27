@@ -48,6 +48,7 @@
     "@homebridge/ciao": "1.4.0",
     "cannon-es": "^0.20.0",
     "express": "^5.1.0",
+    "fflate": "0.8.2",
     "lucide-react": "^0.468.0",
     "peerjs": "^1.5.5",
     "qrcode": "^1.5.4",

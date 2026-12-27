@@ -137,7 +137,14 @@ test("older saves keep the ledger and gains defaults without restoring motion or
     unit: "sip",
     quantity: 2,
   });
+  game.requestDrink(state, host.id, {
+    kind: "offer",
+    unit: "sip",
+    quantity: 1,
+    to: guest.id,
+  });
   host.bankrollAdjustments = { added: 500, removed: 200 };
+  delete state.drinkLedger;
   delete state.config.drinkingRules;
   delete state.display.graphics;
   state.physicsVersion = 1;
@@ -152,6 +159,13 @@ test("older saves keep the ledger and gains defaults without restoring motion or
   };
   const migrated = readRoomSave(JSON.stringify(before));
   assert.deepEqual(migrated.state.drinkRequests, state.drinkRequests);
+  assert.equal(
+    migrated.state.drinkLedger.trackingStartedRoll,
+    state.rolls.length,
+  );
+  assert.deepEqual(migrated.state.drinkLedger.entries, [
+    { ...state.drinkRequests[0], at: null, roll: null, resolution: null },
+  ]);
   assert.deepEqual(
     migrated.state.players[0].bankrollAdjustments,
     host.bankrollAdjustments,
@@ -253,10 +267,41 @@ test("a real server restart restores its room code, host token, point, bets and 
 
   const config = await start();
   const host = await phone();
+  const guest = await phone();
   host.send({ type: "join", code: config.code, name: "Tablet host" });
   const original = await host.receive((m) => m.type === "welcome");
-  host.send({ type: "start", config: { rollCooldownSeconds: 0 } });
+  guest.send({ type: "join", code: config.code, name: "Guest phone" });
+  const guestSession = await guest.receive((m) => m.type === "welcome");
+  host.send({
+    type: "start",
+    config: { drinkingMode: true, rollCooldownSeconds: 0 },
+  });
   await host.receive((m) => m.state?.status === "playing");
+  host.send({
+    type: "drink-request",
+    kind: "credit",
+    unit: "shot",
+    quantity: 2,
+  });
+  const topUp = await host.receive((m) => m.state?.drinkRequests[0]);
+  guest.send({
+    type: "drink-response",
+    requestId: topUp.state.drinkRequests[0].id,
+    response: "accept",
+  });
+  await host.receive((m) => m.state?.players[0]?.bank === 20000);
+  host.send({
+    type: "drink-request",
+    kind: "offer",
+    unit: "sip",
+    quantity: 2,
+    to: guestSession.playerId,
+    quotedCost: 1875,
+  });
+  const sent = await host.receive(
+    (m) => m.state?.drinkRequests[0]?.kind === "offer",
+  );
+  const offer = sent.state.drinkRequests[0];
   host.send({ type: "bet", betId: "place-6", amount: 600 });
   await host.receive((m) => m.state?.players[0]?.bets.length);
   host.send({ type: "roll" });
@@ -265,6 +310,14 @@ test("a real server restart restores its room code, host token, point, bets and 
   ).state;
   host.send({ type: "save-session" });
   await host.receive((m) => m.state?.pausedAt);
+  const beforeRestart = fileRoomSave(file).load().state.drinkLedger;
+  const [completed, pending] = beforeRestart.entries;
+  assert.equal(completed.from, original.playerId);
+  assert.equal(completed.quantity, 2);
+  assert.equal(completed.resolution.method, "peer-verified");
+  assert.equal(completed.resolution.by, guestSession.playerId);
+  assert.equal(pending.id, offer.id);
+  assert.equal(pending.resolution, null);
   await stop();
 
   assert.equal((await start()).code, config.code);
@@ -299,6 +352,43 @@ test("a real server restart restores its room code, host token, point, bets and 
     await returned.receive((m) => m.state?.nextRollAt && !m.state.pausedAt)
   ).state;
   assert.equal(resumed.adminId, original.playerId);
-  assert.equal(resumed.players.length, 1);
+  assert.equal(resumed.players.length, 2);
+  assert(!Object.hasOwn(resumed, "drinkLedger"));
   assert.equal(fileRoomSave(file).load(), null);
+
+  const returningGuest = await phone();
+  returningGuest.send({
+    type: "join",
+    code: config.code,
+    token: guestSession.token,
+  });
+  await returningGuest.receive((m) => m.type === "welcome");
+  returningGuest.send({
+    type: "drink-response",
+    requestId: offer.id,
+    response: "complete",
+  });
+  await returningGuest.receive((m) => m.state?.drinkRequests.length === 0);
+  returned.send({ type: "save-session" });
+  await returned.receive(
+    (m) => m.state?.pausedAt !== paused.pausedAt && m.state?.pausedAt,
+  );
+  const afterRestart = fileRoomSave(file).load().state.drinkLedger;
+  assert.equal(afterRestart.trackingStartedAt, beforeRestart.trackingStartedAt);
+  assert.equal(afterRestart.entries.length, 2);
+  assert.deepEqual(afterRestart.entries[0], completed);
+  const { resolution, ...assignment } = afterRestart.entries[1];
+  assert.deepEqual(assignment, {
+    ...offer,
+    at: pending.at,
+    roll: pending.roll,
+  });
+  assert.deepEqual(resolution, {
+    status: "completed",
+    method: "recipient-confirmed",
+    by: guestSession.playerId,
+    at: resolution.at,
+    roll: 1,
+  });
+  assert(resolution.at >= pending.at);
 });

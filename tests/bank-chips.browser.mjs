@@ -66,6 +66,40 @@ try {
     await settle();
     return read();
   };
+  async function placeAndLand(amount) {
+    const at = await page.evaluate(
+      (amount) => window.bankQA.bet(amount),
+      amount,
+    );
+    // Let the renderer reconcile the wager at its original timestamp before
+    // moving the simulated clock past the transfer.
+    await page.waitForFunction(
+      ({ at, amount }) =>
+        window.bankQA
+          .metadata()
+          .flights.some(
+            ({ flow }) =>
+              flow.from.kind === "bank" &&
+              flow.to.kind === "bet" &&
+              flow.startAt === at &&
+              flow.amount === amount,
+          ),
+      { at, amount },
+      { timeout: 30000 },
+    );
+    await seek(at + 2000);
+    await page.waitForFunction(
+      (at) =>
+        !window.bankQA
+          .metadata()
+          .flights.some(
+            ({ flow }) => flow.from.kind === "bank" && flow.startAt === at,
+          ),
+      at,
+      { timeout: 30000 },
+    );
+    return read();
+  }
   await settle();
   const initial = await read();
   assert.equal(initial.bank, 100000);
@@ -82,12 +116,10 @@ try {
         assert.deepEqual(chip.position, previous.position);
       }
   };
-  let at = await page.evaluate(() => window.bankQA.bet(20000));
-  const eight = await seek(at + 2000);
+  const eight = await placeAndLand(20000);
   assert.equal(eight.bank, 80000);
   unchanged(initial, eight);
-  at = await page.evaluate(() => window.bankQA.bet(500));
-  const seven = await seek(at + 2000);
+  const seven = await placeAndLand(500);
   assert.equal(seven.bank, 79500);
   unchanged(eight, seven);
   assert(

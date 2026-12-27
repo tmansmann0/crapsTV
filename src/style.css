@@ -2312,6 +2312,24 @@ body:has(.immersive-screen) {
   height: 100%;
   display: block;
 }
+.kiosk-session-history {
+  position: absolute;
+  z-index: 3;
+  left: max(20px, env(safe-area-inset-left));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  min-height: 44px;
+  padding: 8px 16px;
+  color: #f7ead2;
+  background: #112b23;
+  border: 1px solid #a48a5c;
+  border-radius: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.kiosk-session-history:hover,
+.kiosk-session-history:focus-visible {
+  background: #26483b;
+}
 .scene-accessibility {
   position: absolute;
   width: 1px;

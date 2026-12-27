@@ -1,5 +1,6 @@
 import { createState } from "./game.js";
 import { botPersonalityOptions } from "./bot-options.js";
+import { restoreDrinkLedger } from "./drink-ledger.js";
 import { DEFAULT_DRINKING_RULES } from "./drinking-mode.js";
 import {
   normalizeHouseRulePasses,
@@ -102,6 +103,9 @@ export function readRoomSave(serialized) {
     Number.isFinite(previous.pausedAt) && previous.pausedAt > 0
       ? previous.pausedAt
       : Date.now();
+  const drinkRequests = Array.isArray(previous.drinkRequests)
+    ? previous.drinkRequests
+    : defaults.drinkRequests;
   const puck = puckHome(previous.point, config.mode);
   if (previous.puck?.point === puck.point) {
     if (
@@ -122,6 +126,13 @@ export function readRoomSave(serialized) {
     ...previous,
     config,
     display,
+    drinkRequests,
+    drinkLedger: restoreDrinkLedger(
+      previous.drinkLedger,
+      drinkRequests,
+      Date.now(),
+      previous.rolls.length,
+    ),
     physicsVersion: defaults.physicsVersion,
     puck,
     players: previous.players.map((player) => ({
