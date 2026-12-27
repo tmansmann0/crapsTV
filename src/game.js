@@ -39,7 +39,7 @@ import {
   mergeGraphics,
   normalizeGraphics,
 } from "./graphics-settings.js";
-import { validBetChoices } from "./bet-options.js";
+import { validBetChoices, wagerIncreaseRowId } from "./bet-options.js";
 import {
   DEFAULT_HOUSE_RULES,
   HOUSE_RULES,
@@ -953,6 +953,17 @@ export function place(s, id, betId, amount) {
   p.bank -= amount;
   p.betPreview = null;
   p.stats.wagered += amount;
+}
+export function doubleBet(s, id, wagerId, expectedAmount) {
+  const player = active(s, id);
+  const wager = player.bets.find((bet) => bet.id === wagerId);
+  assert(
+    wager && wager.amount === expectedAmount,
+    "That bet changed. Check its current stake and try again.",
+  );
+  const rowId = wagerIncreaseRowId(wager);
+  assert(rowId, "That line bet is locked until its point resolves.");
+  place(s, id, rowId, wager.amount);
 }
 export function remove(s, id, betId) {
   betting(s);

@@ -1,3 +1,9 @@
+// Travelled contracts keep their original stake. Odds target their own parent.
+export function wagerIncreaseRowId(bet) {
+  if (bet.type === "odds") return `odds:${bet.parent}`;
+  return bet.point ? null : bet.type;
+}
+
 /** Legal additional wager sizes for this exact row and current bankroll. */
 export function validBetChoices(row, requested, player) {
   const minimum = row?.minimum || 0,

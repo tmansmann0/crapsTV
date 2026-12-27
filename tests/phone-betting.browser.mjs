@@ -306,6 +306,52 @@ try {
       window.bettingFixture.state.players[0].bets.map((b) => b.id),
     );
     assert.deepEqual(remainingIds, [contractIds[1]]);
+    await page.evaluate(() => {
+      const f = window.bettingFixture;
+      f.reset({ bank: 1800 });
+      f.place("place-6", 600);
+    });
+    const bets = page.getByRole("tab", { name: "Bets", exact: true });
+    const wagerList = page.locator(".pg-bets-list");
+    await bets.click();
+    await wagerList
+      .getByRole("button", { name: "Double Place 6 to $12" })
+      .click();
+    await expect(wagerList.locator("li strong")).toHaveText("$12");
+    assert.equal(await bank(), 600);
+    await expect(
+      wagerList.getByRole("button", { name: "Double Place 6 to $24" }),
+    ).toBeDisabled();
+    const wagerBounds = await wagerList.boundingBox();
+    for (const button of await wagerList.getByRole("button").all()) {
+      const { x, width } = await button.boundingBox();
+      assert(
+        x >= wagerBounds.x && x + width <= wagerBounds.x + wagerBounds.width,
+      );
+    }
+    await page.evaluate(() => {
+      const f = window.bettingFixture;
+      f.reset({ hasLine: true, point: 4 });
+      f.placeOdds(1500);
+    });
+    await bets.click();
+    await expect(
+      wagerList.getByRole("button", { name: /^Double Pass line/ }),
+    ).toHaveCount(0);
+    await wagerList
+      .getByRole("button", { name: "Double Take odds · pass 4 to $30" })
+      .click();
+    await expect(
+      wagerList.getByRole("button", {
+        name: "Double Take odds · pass 4 to $60",
+      }),
+    ).toBeDisabled();
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.bettingFixture.state.players[0].bets.map(({ amount }) => amount),
+      ),
+      [500, 3000],
+    );
     await page.evaluate(() =>
       window.bettingFixture.reset({ mode: "crapless" }),
     );
@@ -332,6 +378,7 @@ try {
         "all 21 hop pairs",
         "ATS placement, progress, and contract lock",
         "specific travelled wager + child odds refund",
+        "double eligible wagers with bankroll and odds limits",
         "crapless Lay explanation",
         "stationary felt",
         "no horizontal overflow",

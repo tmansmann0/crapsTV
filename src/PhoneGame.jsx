@@ -35,7 +35,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { validBetChoices } from "./bet-options.js";
+import { validBetChoices, wagerIncreaseRowId } from "./bet-options.js";
 import { chipDenomination } from "./chip-stack.js";
 import {
   HOUSE_RULES,
@@ -1288,16 +1288,15 @@ function BetsPanel({
               status = betStatus(state, player, b),
               name = meta?.name || b.type,
               isLine = LINE_TYPES.includes(b.type);
-            // A line bet with a point grows through its odds row, everything else through itself.
-            const addRow = rows.find((row) =>
-              isLine && b.point
-                ? row.id === `odds:${b.id}`
-                : b.type === "odds"
-                  ? row.id === `odds:${b.parent}`
-                  : row.id === b.type,
-            );
+            const increaseId = wagerIncreaseRowId(b);
+            // The add shortcut can open odds on a line bet with a point.
+            const addId = isLine && b.point ? `odds:${b.id}` : increaseId;
+            const addRow = rows.find((row) => row.id === addId);
             const addIssue =
               addRow && betIssue(addRow, addRow.minimum, context);
+            const doubleRow = increaseId && addRow;
+            const doubleIssue =
+              doubleRow && betIssue(doubleRow, b.amount, context);
             const hasOdds = player.bets.some((x) => x.parent === b.id);
             return (
               <li key={b.id}>
@@ -1317,46 +1316,58 @@ function BetsPanel({
                   </small>
                 </div>
                 <strong>{money(b.amount)}</strong>
-                {addRow && (
+                <div className="pg-bet-actions">
+                  {addRow && (
+                    <button
+                      type="button"
+                      className="pg-bet-add"
+                      disabled={!!addIssue}
+                      aria-label={`Add ${money(addRow.minimum)} ${addRow.parent && b.type !== "odds" ? "odds " : ""}to ${name}`}
+                      onClick={() =>
+                        send({
+                          type: "bet",
+                          betId: addRow.id,
+                          amount: addRow.minimum,
+                        })
+                      }
+                    >
+                      <Plus size={13} />
+                      {addRow.parent && b.type !== "odds" ? "Odds " : ""}
+                      {money(addRow.minimum)}
+                    </button>
+                  )}
+                  {doubleRow && (
+                    <button
+                      type="button"
+                      className="pg-bet-add pg-bet-double"
+                      disabled={!!doubleIssue}
+                      aria-label={`Double ${name} to ${money(b.amount * 2)}`}
+                      title={doubleIssue?.text}
+                      onClick={() =>
+                        send({
+                          type: "double-bet",
+                          wagerId: b.id,
+                          expectedAmount: b.amount,
+                        })
+                      }
+                    >
+                      Double
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="pg-bet-add"
-                    disabled={!!addIssue}
-                    aria-label={`Add ${money(addRow.minimum)} ${addRow.parent && b.type !== "odds" ? "odds " : ""}to ${name}`}
-                    onClick={() =>
-                      send({
-                        type: "bet",
-                        betId: addRow.id,
-                        amount: addRow.minimum,
-                      })
+                    className="pg-bet-remove"
+                    aria-label={
+                      status.locked
+                        ? `${name} is locked`
+                        : `Take down ${name}, refund ${money(sum(player.bets.filter((item) => item.id === b.id || item.parent === b.id).map((item) => item.amount)))}`
                     }
+                    disabled={locked || status.locked}
+                    onClick={() => send({ type: "remove", betId: b.id })}
                   >
-                    <Plus size={13} />
-                    {addRow.parent && b.type !== "odds" ? "Odds " : ""}
-                    {money(addRow.minimum)}
+                    {status.locked ? <Lock size={16} /> : "Take down"}
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="pg-bet-remove"
-                  aria-label={
-                    status.locked
-                      ? `${name} is locked`
-                      : `Take down ${name}, refund ${money(sum(player.bets.filter((item) => item.id === b.id || item.parent === b.id).map((item) => item.amount)))}`
-                  }
-                  disabled={locked || status.locked}
-                  onClick={() => send({ type: "remove", betId: b.id })}
-                >
-                  {status.locked ? (
-                    <Lock size={16} />
-                  ) : (
-                    <span>
-                      Take
-                      <br />
-                      down
-                    </span>
-                  )}
-                </button>
+                </div>
               </li>
             );
           })}

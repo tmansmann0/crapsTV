@@ -91,6 +91,13 @@ function App() {
         game.previewBet(state, playerId, message.amount, message.betId ?? null);
       if (message.type === "bet")
         game.place(state, playerId, message.betId, message.amount);
+      if (message.type === "double-bet")
+        game.doubleBet(
+          state,
+          playerId,
+          message.wagerId,
+          message.expectedAmount,
+        );
       if (message.type === "remove")
         game.remove(state, playerId, message.betId);
       setError("");

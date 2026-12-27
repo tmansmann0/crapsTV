@@ -1233,11 +1233,12 @@ body:has(.pg-shell) {
   background: var(--pg-paper);
 }
 .pg-bets-list li {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 6px;
   align-items: center;
   min-height: 58px;
-  padding: 4px 4px 4px 8px;
+  padding: 8px;
 }
 .pg-bets-list li + li {
   border-top: 1px solid var(--pg-ivory-deep);
@@ -1247,7 +1248,6 @@ body:has(.pg-shell) {
 }
 .pg-bet-text {
   display: grid;
-  flex: 1 1 0;
   min-width: 0;
 }
 .pg-bet-text b {
@@ -1268,12 +1268,18 @@ body:has(.pg-shell) {
   vertical-align: -1px;
 }
 .pg-bets-list strong {
-  flex: none;
   font:
     800 15px Manrope,
     Arial,
     sans-serif;
   font-variant-numeric: tabular-nums;
+}
+.pg-bet-actions {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
 .pg-shell .pg-bet-add {
   display: inline-flex;
@@ -1291,6 +1297,11 @@ body:has(.pg-shell) {
 }
 .pg-shell .pg-bet-add:disabled {
   opacity: 0.4;
+}
+.pg-shell .pg-bet-double {
+  color: var(--pg-paper);
+  background: var(--pg-felt-deep);
+  border-color: var(--pg-felt-deep);
 }
 .pg-bets-list .pg-icon {
   width: 40px;
@@ -2312,15 +2323,15 @@ body:has(.pg-shell) {
   opacity: 0.65;
 }
 .pg-shell .pg-bet-remove {
-  flex: 0 0 44px;
+  flex: none;
   min-width: 44px;
   min-height: 44px;
-  padding: 2px;
+  padding: 0 7px;
   border: 1px solid var(--pg-rule);
   border-radius: 8px;
   color: var(--pg-ink);
   background: var(--pg-paper);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.05;
 }
 .pg-hop-picker {
