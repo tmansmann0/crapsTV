@@ -54,6 +54,7 @@ try {
     viewport: { width, height },
     deviceScaleFactor: 1,
   });
+  page.setDefaultTimeout(renderTimeout);
   await page.addInitScript(
     ({ software, resolution }) => {
       window.tourFixtureSoftware = software;
@@ -615,14 +616,19 @@ try {
       await page.mouse.move(x, y);
       await page.keyboard.down("Shift");
       await page.mouse.down();
+      // Complete the drag before waiting for a rendered frame. A slow
+      // software renderer may not publish the manual state on pointerdown.
+      try {
+        await page.mouse.move(x + width * 0.06, y, { steps: 5 });
+      } finally {
+        await page.mouse.up();
+        await page.keyboard.up("Shift");
+      }
       await page.waitForFunction(
         () =>
           document.querySelector(".table-canvas")?.dataset.cameraManual ===
           "true",
       );
-      await page.mouse.move(x + width * 0.06, y, { steps: 5 });
-      await page.mouse.up();
-      await page.keyboard.up("Shift");
       const manuallyHeld = await read();
       assert.equal(
         manuallyHeld.manual,
