@@ -41,6 +41,12 @@ const EMPTY_MUSIC_SEARCH = {
   error: "",
   queueing: null,
 };
+const EMPTY_MUSIC_SUGGESTIONS = {
+  pending: false,
+  tracks: null,
+  seed: null,
+  error: "",
+};
 function Table3D(props) {
   return (
     <Suspense
@@ -263,6 +269,7 @@ function App() {
     [jukebox, setJukebox] = useState(null),
     [jukeboxOpen, setJukeboxOpen] = useState(false),
     [musicSearch, setMusicSearch] = useState(EMPTY_MUSIC_SEARCH),
+    [musicSuggestions, setMusicSuggestions] = useState(EMPTY_MUSIC_SUGGESTIONS),
     [tableAudio] = useState(createTableAudio),
     [joinName, setJoinName] = useState(""),
     [joinCode, setJoinCode] = useState(initialCode),
@@ -462,6 +469,8 @@ function App() {
         setHistoryData((data) => ({ ...data, error: m.message }));
       } else if (DESKTOP_DISPLAY && m.type === "jukebox-state") {
         setJukebox(m.jukebox);
+        if (!m.jukebox.enabled || m.jukebox.mode === "off")
+          setMusicSuggestions(EMPTY_MUSIC_SUGGESTIONS);
         setMusicSearch((current) =>
           current.queueing &&
           (m.jukebox.current?.id === current.queueing ||
@@ -480,7 +489,18 @@ function App() {
         }));
       } else if (DESKTOP_DISPLAY && m.type === "jukebox-results") {
         setMusicSearch({ ...EMPTY_MUSIC_SEARCH, tracks: m.tracks });
+      } else if (DESKTOP_DISPLAY && m.type === "jukebox-suggestions") {
+        setMusicSuggestions({
+          ...EMPTY_MUSIC_SUGGESTIONS,
+          tracks: m.tracks,
+          seed: m.seed,
+          status: m.status,
+        });
       } else if (DESKTOP_DISPLAY && m.type === "jukebox-error") {
+        if (m.operation === "jukebox-suggest") {
+          setMusicSuggestions({ ...EMPTY_MUSIC_SUGGESTIONS, error: m.message });
+          return;
+        }
         setMusicSearch((current) => ({
           ...current,
           pending: m.operation === "jukebox-search" ? false : current.pending,
@@ -493,18 +513,21 @@ function App() {
         if (DESKTOP_DISPLAY) {
           setJukeboxOpen(false);
           setMusicSearch(EMPTY_MUSIC_SEARCH);
+          setMusicSuggestions(EMPTY_MUSIC_SUGGESTIONS);
         }
         save(key, null);
       }
     };
     const onStatus = (value) => {
       setStatus(value);
-      if (DESKTOP_DISPLAY && value !== "connected")
+      if (DESKTOP_DISPLAY && value !== "connected") {
         setMusicSearch((current) => ({
           ...current,
           pending: false,
           queueing: null,
         }));
+        setMusicSuggestions(EMPTY_MUSIC_SUGGESTIONS);
+      }
       if (value !== "connected") tableAudio.scheduleLiveThrow(null);
       if (value === "connected") {
         clockStarted = false;
@@ -688,6 +711,7 @@ function App() {
       setPlayerId(null);
       setJukeboxOpen(false);
       setMusicSearch(EMPTY_MUSIC_SEARCH);
+      setMusicSuggestions(EMPTY_MUSIC_SUGGESTIONS);
     }
     joinAfterProfile.current = action !== "sign-out";
     setProfileRevision((value) => value + 1);
@@ -735,6 +759,11 @@ function App() {
   const musicEnabled = musicAvailable && jukebox.enabled;
   const sendMusic = (message) => {
     if (status !== "connected") return;
+    if (message.type === "jukebox-suggest") {
+      setMusicSuggestions({ ...EMPTY_MUSIC_SUGGESTIONS, pending: true });
+      send(message);
+      return;
+    }
     setMusicSearch((current) =>
       message.type === "jukebox-search"
         ? { ...EMPTY_MUSIC_SEARCH, pending: true }
@@ -757,6 +786,7 @@ function App() {
         <Jukebox
           state={jukebox}
           search={musicSearch}
+          suggestions={musicSuggestions}
           isHost={isAdmin}
           connected={status === "connected"}
           bank={player?.bank ?? 0}

@@ -274,6 +274,17 @@ export class RoomHub {
           type: "jukebox-playlist-queued",
           count: tracks.length,
         });
+      } else if (message.type === "jukebox-suggest") {
+        const track =
+          this.jukebox.findTrack(playerId, message.trackId) ??
+          (profile && libraryTrack(profile.library, message.trackId));
+        const suggestions = await this.jukebox.suggest(
+          player,
+          track,
+          stillJoined,
+        );
+        if (suggestions)
+          this.send(id, { type: "jukebox-suggestions", ...suggestions });
       } else if (message.type === "jukebox-search") {
         const tracks = await this.jukebox.search(
           player,
@@ -475,6 +486,7 @@ export class RoomHub {
       }
       if (
         type === "jukebox-search" ||
+        type === "jukebox-suggest" ||
         type === "jukebox-request" ||
         type === "jukebox-library" ||
         type === "jukebox-playlist" ||

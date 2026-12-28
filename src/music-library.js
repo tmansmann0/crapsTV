@@ -21,6 +21,7 @@ function addTrack(tracks, track) {
     title: track.title,
     artist: track.artist,
     duration: track.duration,
+    ...(track.musicbrainzId && { musicbrainzId: track.musicbrainzId }),
   });
 }
 

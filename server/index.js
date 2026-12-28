@@ -14,6 +14,7 @@ import { desktopSavePath, fileRoomSave } from "./room-save-file.js";
 import { PlayerProfiles, playerProfileRoute } from "./player-profiles.js";
 import { fileSessionArchive } from "./session-archive-file.js";
 import { DesktopJukebox, nativeMusic } from "./desktop-jukebox.js";
+import { MusicRecommendations } from "./music-recommendations.js";
 const { kiosk } = runtimeOptions();
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dev = process.argv.includes("--dev");
@@ -32,15 +33,18 @@ const code =
 const musicEnabled =
   process.argv.includes("--jukebox") || process.env.CRAPSTV_JUKEBOX === "1";
 const desktopBuild = existsSync(path.join(root, "dist", ".crapstv-desktop"));
-const jukebox = desktopBuild
-  ? new DesktopJukebox(
-      nativeMusic({
-        mpv: process.env.CRAPSTV_MPV,
-        ytdlp: process.env.CRAPSTV_YTDLP,
-        volume: Number(process.env.CRAPSTV_JUKEBOX_VOLUME ?? 35),
-      }),
-      { enabled: musicEnabled },
-    )
+const musicBackend = desktopBuild
+  ? nativeMusic({
+      mpv: process.env.CRAPSTV_MPV,
+      ytdlp: process.env.CRAPSTV_YTDLP,
+      volume: Number(process.env.CRAPSTV_JUKEBOX_VOLUME ?? 35),
+    })
+  : null;
+const jukebox = musicBackend
+  ? new DesktopJukebox(musicBackend, {
+      enabled: musicEnabled,
+      recommendations: new MusicRecommendations(musicBackend.search),
+    })
   : null;
 const profiles = new PlayerProfiles(`${savePath}.profiles`);
 const hub = new RoomHub(code, {

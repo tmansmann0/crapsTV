@@ -404,3 +404,24 @@
   justify-self: start;
   margin-top: 6px;
 }
+
+.jukebox-recent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 9px 10px;
+  border: 1px solid var(--jk-rule);
+  border-radius: 12px;
+  background: var(--jk-paper);
+}
+
+.jukebox-recent > span > small {
+  color: var(--jk-muted);
+  font-size: 12px;
+}
+
+.jukebox-discovery .jukebox-section-heading > span {
+  color: var(--jk-felt);
+}

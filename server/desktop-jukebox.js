@@ -187,8 +187,12 @@ export function nativeMusic({
 }
 
 export class DesktopJukebox {
-  constructor(backend, { enabled = false } = {}) {
+  constructor(backend, { enabled = false, recommendations = null } = {}) {
     this.backend = backend;
+    this.recommendations = recommendations;
+    this.suggestions = new Map();
+    this.pendingSuggestions = new Map();
+    this.lastPlayed = null;
     this.onChange = () => {};
     this.onBalance = () => {};
     this.balanceChanged = false;
@@ -235,6 +239,10 @@ export class DesktopJukebox {
         pausePending: !!this.pauseChange,
         queue: this.queue.slice(),
         notice: this.notice,
+        ...(this.recommendations && {
+          suggestionsAvailable: true,
+          lastPlayed: this.lastPlayed,
+        }),
       });
     return state;
   }
@@ -289,14 +297,80 @@ export class DesktopJukebox {
     }
   }
 
+  async suggest(player, track, stillJoined) {
+    this.requireRequests();
+    if (!this.recommendations)
+      throw Error("Music suggestions are unavailable on this host.");
+    if (!track) throw Error("Search again to find this track.");
+    const now = Date.now();
+    for (const [id, result] of this.suggestions)
+      if (Math.max(result.after, result.expires) < now)
+        this.suggestions.delete(id);
+    if (
+      this.pendingSuggestions.has(player.id) ||
+      (this.suggestions.get(player.id)?.after ?? 0) > now
+    )
+      throw Error("Wait a moment before asking for more suggestions.");
+    if (this.pendingSuggestions.size >= 2)
+      throw Error(
+        "The jukebox is finding similar songs. Try again in a moment.",
+      );
+    const cancel = new AbortController();
+    this.pendingSuggestions.set(player.id, cancel);
+    this.suggestions.set(player.id, {
+      after: now + 6000,
+      expires: 0,
+      tracks: [],
+    });
+    try {
+      const result = await this.recommendations.suggest(
+        track,
+        AbortSignal.any([cancel.signal, AbortSignal.timeout(22000)]),
+      );
+      if (
+        cancel.signal.aborted ||
+        !stillJoined() ||
+        this.settings.mode === "off"
+      )
+        return null;
+      const occupied = new Set([
+        this.current?.id,
+        ...this.queue.map(({ id }) => id),
+      ]);
+      const tracks = result.tracks.filter(({ id }) => !occupied.has(id));
+      this.suggestions.set(player.id, {
+        after: now + 6000,
+        expires: Date.now() + resultLifetime,
+        tracks,
+      });
+      return { ...result, tracks, seed: { id: track.id, title: track.title } };
+    } catch {
+      if (cancel.signal.aborted || !stillJoined()) return null;
+      throw Error(
+        "Music suggestions are temporarily unavailable. Try again in a moment.",
+      );
+    } finally {
+      if (this.pendingSuggestions.get(player.id) === cancel)
+        this.pendingSuggestions.delete(player.id);
+    }
+  }
+
   findTrack(playerId, id) {
+    if (typeof id !== "string") return null;
     if (this.current?.id === id) return this.current;
+    if (this.lastPlayed?.id === id) return this.lastPlayed;
     const queued = this.queue.find((entry) => entry.id === id);
     if (queued) return queued;
-    const result = this.searches.get(playerId);
-    return result?.expires > Date.now()
-      ? result.tracks.find((entry) => entry.id === id)
-      : null;
+    const now = Date.now();
+    for (const result of [
+      this.suggestions.get(playerId),
+      this.searches.get(playerId),
+    ]) {
+      const track =
+        result?.expires > now && result.tracks.find((entry) => entry.id === id);
+      if (track) return track;
+    }
+    return null;
   }
 
   request(player, id, isHost, quotedCost, savedTrack) {
@@ -378,10 +452,12 @@ export class DesktopJukebox {
       this.settings = updateJukeboxSettings(this.settings, {
         mode: message.mode,
       });
+      if (this.settings.mode === "off") this.cancelSuggestions();
     } else if (message.action === "settings") {
       this.settings = updateJukeboxSettings(this.settings, message.settings);
       if (!this.settings.enabled) {
         this.cancelSearches();
+        this.lastPlayed = null;
         this.clear();
         return;
       }
@@ -580,6 +656,7 @@ export class DesktopJukebox {
   finishTrack(track, error, stopped = false) {
     if (!stopped) {
       if (error) this.refund(track);
+      else if (this.recommendations) this.lastPlayed = track;
       this.notice = error ? `${track.title} was skipped. ${error}` : null;
     }
     this.active = this.current = null;
@@ -607,11 +684,21 @@ export class DesktopJukebox {
     for (const search of this.pendingSearches.values()) search.abort();
     this.pendingSearches.clear();
     this.searches.clear();
+    this.cancelSuggestions();
+  }
+
+  cancelSuggestions() {
+    for (const request of this.pendingSuggestions.values()) request.abort();
+    this.pendingSuggestions.clear();
+    this.suggestions.clear();
   }
 
   removePlayer(id) {
     this.pendingSearches.get(id)?.abort();
     this.searches.delete(id);
+    this.pendingSuggestions.get(id)?.abort();
+    this.pendingSuggestions.delete(id);
+    this.suggestions.delete(id);
     const retained = [];
     for (const track of this.queue) {
       if (track.requesterId === id) this.refund(track);
@@ -623,6 +710,7 @@ export class DesktopJukebox {
 
   reset({ refund = true, restoreDefaults = true } = {}) {
     this.cancelSearches();
+    this.lastPlayed = null;
     if (restoreDefaults) this.settings = { ...this.defaultSettings };
     this.clear({ refund });
   }

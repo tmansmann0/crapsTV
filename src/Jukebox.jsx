@@ -13,6 +13,7 @@ import {
   Play,
   Search,
   SlidersHorizontal,
+  Sparkles,
   SkipForward,
   X,
 } from "lucide-react";
@@ -45,48 +46,58 @@ function Track({ track, requester = false }) {
   );
 }
 
-function TrackActions({ track, library, connected, edit }) {
+function TrackActions({ track, library, connected, edit, similar }) {
   const [adding, setAdding] = useState(false);
   const [playlistId, setPlaylistId] = useState("");
   const [name, setName] = useState("");
-  const saved = library.saved.some(({ id }) => id === track.id);
-  const liked = library.liked.some(({ id }) => id === track.id);
+  const saved = library?.saved.some(({ id }) => id === track.id);
+  const liked = library?.liked.some(({ id }) => id === track.id);
 
   return (
     <div className="jukebox-track-actions">
       <div className="jukebox-action-row">
-        <button
-          type="button"
-          className="jukebox-button"
-          disabled={!connected}
-          aria-label={saved ? `Unsave ${track.title}` : `Save ${track.title}`}
-          aria-pressed={saved}
-          onClick={() => edit("save", { trackId: track.id, value: !saved })}
-        >
-          <Bookmark size={16} aria-hidden="true" /> {saved ? "Saved" : "Save"}
-        </button>
-        <button
-          type="button"
-          className="jukebox-icon"
-          disabled={!connected}
-          aria-label={liked ? `Unlike ${track.title}` : `Like ${track.title}`}
-          aria-pressed={liked}
-          onClick={() => edit("like", { trackId: track.id, value: !liked })}
-        >
-          <Heart size={17} />
-        </button>
-        <button
-          type="button"
-          className="jukebox-button"
-          disabled={!connected}
-          aria-label={`Add ${track.title} to playlist`}
-          aria-expanded={adding}
-          onClick={() => setAdding(!adding)}
-        >
-          <ListPlus size={17} aria-hidden="true" /> Add to playlist
-        </button>
+        {library && (
+          <>
+            <button
+              type="button"
+              className="jukebox-button"
+              disabled={!connected}
+              aria-label={
+                saved ? `Unsave ${track.title}` : `Save ${track.title}`
+              }
+              aria-pressed={saved}
+              onClick={() => edit("save", { trackId: track.id, value: !saved })}
+            >
+              <Bookmark size={16} aria-hidden="true" />{" "}
+              {saved ? "Saved" : "Save"}
+            </button>
+            <button
+              type="button"
+              className="jukebox-icon"
+              disabled={!connected}
+              aria-label={
+                liked ? `Unlike ${track.title}` : `Like ${track.title}`
+              }
+              aria-pressed={liked}
+              onClick={() => edit("like", { trackId: track.id, value: !liked })}
+            >
+              <Heart size={17} />
+            </button>
+            <button
+              type="button"
+              className="jukebox-button"
+              disabled={!connected}
+              aria-label={`Add ${track.title} to playlist`}
+              aria-expanded={adding}
+              onClick={() => setAdding(!adding)}
+            >
+              <ListPlus size={17} aria-hidden="true" /> Add to playlist
+            </button>
+          </>
+        )}
+        {similar}
       </div>
-      {adding && (
+      {adding && library && (
         <form
           className="jukebox-playlist-picker"
           onSubmit={(event) => {
@@ -142,6 +153,7 @@ function TrackActions({ track, library, connected, edit }) {
 export default function Jukebox({
   state,
   search,
+  suggestions,
   isHost,
   connected,
   bank,
@@ -154,11 +166,16 @@ export default function Jukebox({
   onClose,
 }) {
   const dialog = useRef(null);
+  const suggestedNext = useRef(null);
   const [query, setQuery] = useState("");
   const [libraryTab, setLibraryTab] = useState("saved");
   useEffect(() => {
     if (!inline) dialog.current.showModal();
   }, [inline]);
+  useEffect(() => {
+    if (suggestions.pending)
+      suggestedNext.current?.scrollIntoView({ block: "nearest" });
+  }, [suggestions.pending]);
   const queued = new Set([
     state.current?.id,
     ...state.queue.map((track) => track.id),
@@ -175,13 +192,26 @@ export default function Jukebox({
     query.trim().length >= 2;
   const edit = (action, payload) =>
     send({ type: "jukebox-library", action, ...payload });
+  const findSimilar = (track) =>
+    state.suggestionsAvailable && (
+      <button
+        type="button"
+        className="jukebox-button jukebox-similar"
+        disabled={!canRequest || suggestions.pending}
+        aria-label={`Find songs similar to ${track.title}`}
+        onClick={() => send({ type: "jukebox-suggest", trackId: track.id })}
+      >
+        <Sparkles size={15} aria-hidden="true" /> Find similar
+      </button>
+    );
   const trackActions = (track) =>
-    library && (
+    (library || state.suggestionsAvailable) && (
       <TrackActions
         track={track}
         library={library}
         connected={connected}
         edit={edit}
+        similar={findSimilar(track)}
       />
     );
   const trackRow = (track, playlistId) => (
@@ -357,6 +387,48 @@ export default function Jukebox({
           >
             {search.tracks.map((track) => trackRow(track))}
           </ul>
+        </section>
+      )}
+      {state.suggestionsAvailable && !state.current && state.lastPlayed && (
+        <div className="jukebox-recent">
+          <span>
+            <small>Last played</small>
+            <Track track={state.lastPlayed} />
+          </span>
+          {findSimilar(state.lastPlayed)}
+        </div>
+      )}
+      {(suggestions.pending || suggestions.error || suggestions.tracks) && (
+        <section
+          className="jukebox-section jukebox-discovery"
+          ref={suggestedNext}
+          aria-labelledby="jukebox-discovery-title"
+        >
+          <header className="jukebox-section-heading">
+            <h3 id="jukebox-discovery-title">Suggested next</h3>
+            {!!suggestions.tracks?.length && <span>ListenBrainz</span>}
+          </header>
+          <div className="jukebox-status" aria-live="polite">
+            {suggestions.pending && <p>Finding similar songs…</p>}
+            {suggestions.error && <p role="alert">{suggestions.error}</p>}
+            {suggestions.status === "unmatched" && (
+              <p>
+                MusicBrainz couldn’t confidently match {suggestions.seed.title}.
+              </p>
+            )}
+            {suggestions.status === "matched" && (
+              <p>
+                {suggestions.tracks.length
+                  ? `Similar to ${suggestions.seed.title}`
+                  : "No matching suggestions are available for this song."}
+              </p>
+            )}
+          </div>
+          {!!suggestions.tracks?.length && (
+            <ul className="jukebox-list" aria-label="Suggested tracks">
+              {suggestions.tracks.map((track) => trackRow(track))}
+            </ul>
+          )}
         </section>
       )}
       {library && (
