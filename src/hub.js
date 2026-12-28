@@ -408,6 +408,8 @@ export class RoomHub {
             return;
         } else if (type === "bet")
           game.place(s, pid, message.betId, message.amount);
+        else if (type === "double-bet")
+          game.doubleBet(s, pid, message.wagerId, message.expectedAmount);
         else if (type === "remove") game.remove(s, pid, message.betId);
         else if (type === "reup") game.reup(s, pid);
         else if (type === "adjust-bankroll")

@@ -60,3 +60,37 @@ test("unavailable bets and banks below minimum offer no misleading quick bet", (
   assert.equal(validBetChoices(row, 100, p).upper, null);
   assert.deepEqual(validBetChoices(row, 100, p).quick, []);
 });
+test("doubling adds one matching stake to the selected wager", () => {
+  const { s, p } = setup();
+  game.place(s, p.id, "place-6", 1200);
+  const [wager] = p.bets;
+  game.doubleBet(s, p.id, wager.id, 1200);
+  assert.deepEqual(p.bets, [wager]);
+  assert.equal(wager.amount, 2400);
+  assert.equal(p.bank, 97600);
+  assert.throws(() => game.doubleBet(s, p.id, wager.id, 1200), /bet changed/);
+  assert.equal(wager.amount, 2400);
+  p.bank = 1200;
+  assert.throws(() => game.doubleBet(s, p.id, wager.id, 2400), /not enough/i);
+});
+
+test("doubling keeps established line bets and their odds separate", () => {
+  const { s, p } = setup();
+  game.place(s, p.id, "pass", 500);
+  const [line] = p.bets;
+  game.beginRoll(s, p.id);
+  game.finishRoll(s, [3, 3]);
+  game.place(s, p.id, "come", 500);
+  const come = p.bets.find((bet) => bet.type === "come");
+  game.beginRoll(s, p.id);
+  game.finishRoll(s, [2, 3]);
+  assert.throws(() => game.doubleBet(s, p.id, come.id, 500), /locked/);
+  assert.throws(() => game.doubleBet(s, p.id, line.id, 500), /locked/);
+  game.place(s, p.id, `odds:${line.id}`, 500);
+  const odds = p.bets.find((bet) => bet.parent === line.id);
+  game.doubleBet(s, p.id, odds.id, 500);
+  assert.equal(odds.amount, 1000);
+  assert.equal(line.amount, 500);
+  assert.equal(p.bets.filter((bet) => bet.type === "come").length, 1);
+  assert.throws(() => game.doubleBet(s, p.id, odds.id, 1000), /limited to/);
+});
