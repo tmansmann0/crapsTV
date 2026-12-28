@@ -44,6 +44,8 @@ export default function SavedTable({
   onResume,
   onReconnect,
   onSessionHistory,
+  onProfileRejoin,
+  profileControls,
 }) {
   const [showCode, setShowCode] = useState(false);
   return (
@@ -73,6 +75,17 @@ export default function SavedTable({
             onClick={onSessionHistory}
           >
             Session history
+          </button>
+        )}
+        {profileControls}
+        {!player && onProfileRejoin && (
+          <button
+            type="button"
+            className="button outline"
+            onClick={onProfileRejoin}
+            disabled={!connected}
+          >
+            Rejoin with profile
           </button>
         )}
         {!player && (

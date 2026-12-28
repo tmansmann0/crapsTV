@@ -11,8 +11,10 @@ import { createLocalDiscovery } from "./local-discovery.js";
 import { runtimeOptions } from "./runtime-options.js";
 import { builtAppEntry, serveBuiltApp } from "./static-app.js";
 import { desktopSavePath, fileRoomSave } from "./room-save-file.js";
+import { PlayerProfiles, playerProfileRoute } from "./player-profiles.js";
 import { fileSessionArchive } from "./session-archive-file.js";
 import { DesktopJukebox, nativeMusic } from "./desktop-jukebox.js";
+import { MusicRecommendations } from "./music-recommendations.js";
 const { kiosk } = runtimeOptions();
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dev = process.argv.includes("--dev");
@@ -31,17 +33,30 @@ const code =
 const musicEnabled =
   process.argv.includes("--jukebox") || process.env.CRAPSTV_JUKEBOX === "1";
 const desktopBuild = existsSync(path.join(root, "dist", ".crapstv-desktop"));
-const jukebox = desktopBuild
-  ? new DesktopJukebox(
-      nativeMusic({
-        mpv: process.env.CRAPSTV_MPV,
-        ytdlp: process.env.CRAPSTV_YTDLP,
-        volume: Number(process.env.CRAPSTV_JUKEBOX_VOLUME ?? 35),
-      }),
-      { enabled: musicEnabled },
-    )
+const musicBackend = desktopBuild
+  ? nativeMusic({
+      mpv: process.env.CRAPSTV_MPV,
+      ytdlp: process.env.CRAPSTV_YTDLP,
+      volume: Number(process.env.CRAPSTV_JUKEBOX_VOLUME ?? 35),
+    })
   : null;
-const hub = new RoomHub(code, { saveStore, archiveStore, restored, jukebox });
+const jukebox = musicBackend
+  ? new DesktopJukebox(musicBackend, {
+      enabled: musicEnabled,
+      recommendations: new MusicRecommendations(musicBackend.search),
+    })
+  : null;
+const profiles = new PlayerProfiles(`${savePath}.profiles`);
+const hub = new RoomHub(code, {
+  saveStore,
+  archiveStore,
+  restored,
+  jukebox,
+  profiles,
+});
+app.all(playerProfileRoute, (req, res) =>
+  profiles.handle(req, res, (session) => hub.signOutProfile(session)),
+);
 let devServer;
 const devAllowedHosts = [];
 let resolveAppReady;
@@ -63,7 +78,7 @@ const discovery = createLocalDiscovery({
 });
 app.get("/api/config", async (_req, res) => {
   await appReady;
-  res.json({ local: true, code, kiosk, ...discovery.config() });
+  res.json({ local: true, profiles: true, code, kiosk, ...discovery.config() });
 });
 const wss = new WebSocketServer({ server, path: "/socket", maxPayload: 8192 });
 wss.on("connection", (ws, req) => {
@@ -96,7 +111,7 @@ wss.on("connection", (ws, req) => {
         ws.send(JSON.stringify({ ...message, appEntry }));
       } else ws.send(JSON.stringify(message));
     },
-    { localDisplay },
+    { localDisplay, profileSession: profiles.session(req) },
   );
   ws.on("message", (data) => {
     try {
