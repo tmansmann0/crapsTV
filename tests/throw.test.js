@@ -310,6 +310,32 @@ test("aim clears on disconnect or cashout and bad gestures never lock betting", 
   assert.deepEqual(sanitizeGesture(), { x: 0, power: 0.65 });
 });
 
+test("room timers keep the global receiver required by browser timers", (t) => {
+  const timer = Symbol("timer");
+  const schedule = t.mock.method(
+    globalThis,
+    "setTimeout",
+    function (callback, delay) {
+      assert.equal(this, globalThis);
+      assert.equal(typeof callback, "function");
+      assert.equal(delay, 25);
+      return timer;
+    },
+  );
+  const cancel = t.mock.method(globalThis, "clearTimeout", function () {
+    assert.equal(this, globalThis);
+  });
+
+  const hub = new RoomHub("SAFARI");
+  hub.setTimer(() => {}, 25);
+  hub.timer = timer;
+  hub.close();
+
+  assert.equal(schedule.mock.callCount(), 1);
+  assert.equal(cancel.mock.calls[0].arguments[0], timer);
+  assert.equal(hub.timer, null);
+});
+
 test("clock pings work before joining without changing or broadcasting state", () => {
   const hub = new RoomHub("CLOCKA");
   const first = [],

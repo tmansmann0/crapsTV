@@ -79,8 +79,10 @@ export class RoomHub {
     this.botWindows = new Map();
     this.botTurn = null;
     this.closed = false;
-    this.setTimer = timers.setTimeout ?? globalThis.setTimeout;
-    this.clearTimer = timers.clearTimeout ?? globalThis.clearTimeout;
+    // Browser timers require the window as their receiver when called by the hub.
+    this.setTimer = timers.setTimeout ?? globalThis.setTimeout.bind(globalThis);
+    this.clearTimer =
+      timers.clearTimeout ?? globalThis.clearTimeout.bind(globalThis);
     if (restored) this.restoreBotDecisions(restored.completedBots);
     if (restored) this.archiveSession();
   }
