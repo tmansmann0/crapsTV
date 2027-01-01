@@ -197,7 +197,8 @@ export default function Table3D(props) {
     let sceneRevealedAt = introDone.current ? -Infinity : null;
     const introDuration = STARTUP_DURATION_MS;
     el.dataset.renderQuality = software ? "software" : "full";
-    renderer.setSize(el.clientWidth, el.clientHeight);
+    // CSS tracks the viewport. Inline pixel sizes would outlive the initial window.
+    renderer.setSize(el.clientWidth, el.clientHeight, false);
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // The room light is fixed: camera movement does not invalidate its shadows.
     renderer.shadowMap.autoUpdate = false;
