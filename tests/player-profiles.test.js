@@ -159,7 +159,7 @@ test("profiles keep private saved and liked songs and queue an ordered playlist 
   player.send("join", { code });
   host.send("jukebox-control", {
     action: "settings",
-    settings: { enabled: true, mode: "approval" },
+    settings: { enabled: true, mode: "approval", cost: 500 },
   });
   host.send("start");
   player.send("jukebox-search", { query: "band" });
