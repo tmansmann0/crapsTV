@@ -1832,6 +1832,11 @@ export default function PhoneGame({
           (request.kind === "credit" || request.to === player.id),
       ).length
     : 0;
+  const hasIncomingDrink =
+    drinkingMode &&
+    (state.drinkRequests ?? []).some(
+      (request) => request.kind === "offer" && request.to === player.id,
+    );
   const belowMinimum = !rows.some(
     (row) => row.available && row.minimum <= player.bank,
   );
@@ -2163,6 +2168,14 @@ export default function PhoneGame({
           )}
         </header>
         <div className="pg-outcome">
+          {hasIncomingDrink && tab !== "drinks" && (
+            <div className="pg-drink-alert">
+              <span role="status">Drink request pending</span>
+              <button type="button" onClick={() => setTab("drinks")}>
+                View in Drinks
+              </button>
+            </div>
+          )}
           <RollOutcome
             state={state}
             player={player}

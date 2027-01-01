@@ -95,7 +95,16 @@ test("two phones verify top-ups and complete a required drink assignment", async
     await expect(sendDrink).toBeDisabled();
     await offer.getByLabel("Drink", { exact: true }).selectOption("shot");
     await expect(sendDrink).toHaveText(/\$25/);
+    await guest.getByRole("tab", { name: "Play", exact: true }).click();
     await sendDrink.click();
+    const pendingDrink = guest.getByText("Drink request pending", {
+      exact: true,
+    });
+    await expect(pendingDrink).toBeVisible();
+    await expect(
+      host.getByText("Drink request pending", { exact: true }),
+    ).toHaveCount(0);
+    await guest.getByRole("button", { name: "View in Drinks" }).click();
     await expect(offer.getByText(/awaiting completion/)).toBeVisible();
     await expect(guest.getByText(/Required drink/)).toBeVisible();
     await expect(
@@ -112,6 +121,9 @@ test("two phones verify top-ups and complete a required drink assignment", async
     await expect(offer.getByText(/awaiting completion/)).toHaveCount(0);
     expect(alice.bank).toBe(500);
     expect(hub.state.drinkRequests).toHaveLength(0);
+    await guest.getByRole("tab", { name: "Play", exact: true }).click();
+    await expect(pendingDrink).toHaveCount(0);
+    await guest.getByRole("tab", { name: "Drinks", exact: true }).click();
     await expect(offer.locator("option[value=shot]")).toHaveText("Shot · $50");
 
     const guestTopUp = guest.locator(".pg-drink-card").filter({
