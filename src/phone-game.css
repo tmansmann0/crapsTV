@@ -198,6 +198,27 @@ body:has(.pg-shell) {
   z-index: 30;
   padding: 0 10px 6px;
 }
+.pg-drink-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--pg-ivory-deep);
+  color: var(--pg-ink);
+  font-size: 13px;
+  font-weight: 750;
+}
+.pg-shell .pg-drink-alert button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--pg-felt-deep);
+  color: var(--pg-paper);
+}
 .pg-house-results {
   display: flex;
   flex-wrap: wrap;
