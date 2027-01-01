@@ -143,6 +143,20 @@ test("two phones verify top-ups and complete a required drink assignment", async
     await expect(offer.locator("option[value=shot]")).toHaveText("Shot · $50");
     await host.getByRole("button", { name: "Verify top-up" }).click();
     await expect(offer.locator("option[value=shot]")).toHaveText("Shot · $25");
+    const guestOffer = guest.locator(".pg-drink-card").filter({
+      has: guest.getByRole("heading", { name: "Send a drink" }),
+    });
+    await guestOffer.getByLabel("Drink", { exact: true }).selectOption("shot");
+    const sendToHost = guestOffer.getByRole("button", { name: /Send a drink/ });
+    await expect(sendToHost).toHaveText(/\$25/);
+    await sendToHost.click();
+    const hostIncoming = host.getByRole("region", { name: "Incoming requests" });
+    await expect(hostIncoming.getByText(/Required drink/)).toBeVisible();
+    await expect(hostIncoming.getByRole("button", { name: "Verify top-up" })).toHaveCount(0);
+    await hostIncoming.getByRole("button", { name: "Mark drink complete" }).click();
+    await expect(hostIncoming).toHaveCount(0);
+    await expect(guestOffer.locator("option[value=shot]")).toHaveText("Shot · $50");
+
     await guestDrink.selectOption("sip");
     await expect(guestTopUp.getByLabel("Quantity")).toBeVisible();
     await expect(
