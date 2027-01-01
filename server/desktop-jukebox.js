@@ -187,7 +187,7 @@ export function nativeMusic({
 }
 
 export class DesktopJukebox {
-  constructor(backend, { enabled = false, recommendations = null } = {}) {
+  constructor(backend, { enabled, recommendations = null } = {}) {
     this.backend = backend;
     this.recommendations = recommendations;
     this.suggestions = new Map();

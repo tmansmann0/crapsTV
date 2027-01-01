@@ -31,7 +31,7 @@ const code =
   restored?.state.code ??
   Array.from(randomBytes(6), (b) => alphabet[b % alphabet.length]).join("");
 const musicEnabled =
-  process.argv.includes("--jukebox") || process.env.CRAPSTV_JUKEBOX === "1";
+  process.argv.includes("--jukebox") || process.env.CRAPSTV_JUKEBOX !== "0";
 const desktopBuild = existsSync(path.join(root, "dist", ".crapstv-desktop"));
 const musicBackend = desktopBuild
   ? nativeMusic({

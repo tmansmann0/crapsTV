@@ -227,6 +227,10 @@ test("recommendations are private results and queue only through the normal pric
   const last = (id, type) =>
     results[id].findLast((message) => message.type === type);
   send("host", "start");
+  send("host", "jukebox-control", {
+    action: "settings",
+    settings: { cost: 500 },
+  });
   send("host", "jukebox-control", { action: "mode", mode: "approval" });
   send("requester", "jukebox-search", { query: "harbor band" });
   await next();
