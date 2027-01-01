@@ -68,9 +68,8 @@ system package manager and may prompt for sudo. It also installs a dedicated
 yt-dlp release at each launch and verifies its SHA-256 before replacing the
 executable. Offline launches can use the last installed version or a system
 copy. An explicit `CRAPSTV_YTDLP` service setting uses that executable.
-The phone host can enable **Music mode** under **TV** settings. Set `"jukebox": true` in the launcher configuration to
-enable Music mode by default when starting a new table. Restart the launcher
-when Craps Night is off after changing the launcher configuration.
+New tables start with **Music mode** enabled, free requests, and ten queued
+songs per player. The phone host can change these under **TV** settings.
 
 Launcher checks: `python3 scripts/linux/test_craps_night.py` verifies owned
 process cleanup, cancellable start, unchanged-release build reuse, update-failure

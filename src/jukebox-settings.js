@@ -1,9 +1,9 @@
 export const MAX_JUKEBOX_QUEUE = 20;
 export const MAX_SONG_COST = 100_000_000;
 export const DEFAULT_JUKEBOX_SETTINGS = Object.freeze({
-  enabled: false,
-  cost: 500,
-  limit: 3,
+  enabled: true,
+  cost: 0,
+  limit: 10,
   mode: "open",
 });
 

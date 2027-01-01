@@ -71,12 +71,12 @@ test("desktop jukebox protects transport controls, shares the queue and advances
   const guest = hub.state.players.find((player) => player.name === "Guest");
   const initial = guest.bank;
   const details = last("host", "jukebox-state").jukebox;
-  assert.equal(details.enabled, false);
-  assert.equal(details.cost, 500);
-  assert.equal(details.limit, 3);
+  assert.equal(details.enabled, true);
+  assert.equal(details.cost, 0);
+  assert.equal(details.limit, 10);
   send("host", "jukebox-control", {
     action: "settings",
-    settings: { enabled: true },
+    settings: { cost: 500 },
   });
   send("host", "start");
 
@@ -252,6 +252,7 @@ test("a failed audio-only request tries the same song on the local TV before adv
     },
     { enabled: true },
   );
+  jukebox.control({ action: "settings", settings: { cost: 500 } });
   const hub = new RoomHub("MUSIC3", { jukebox });
   t.after(() => hub.close());
   const messages = new Map();
@@ -374,7 +375,7 @@ async function preloadFixture(t) {
   const player = { id: "player", name: "Player" };
   await jukebox.search(player, "songs", () => true);
   const request = (track, isHost = true) =>
-    jukebox.request(player, track.id, isHost, 500);
+    jukebox.request(player, track.id, isHost, 0);
   return { jukebox, launches, request, third };
 }
 
@@ -435,4 +436,55 @@ test("a failed speculative load or promotion is retried once through ordinary pl
   assert.equal(launches[4].paused, false);
   assert.equal(jukebox.notice, null);
   assert.equal(launches.length, 5);
+});
+
+test("default music requests are free and capped per player, and saves keep custom settings", async (t) => {
+  const tracks = Array.from({ length: 12 }, (_, index) => ({
+    ...first,
+    id: String(index).padStart(11, "0"),
+  }));
+  const jukebox = new DesktopJukebox({
+    search: async () => tracks,
+    play() {
+      let stop;
+      const done = new Promise((resolve) => {
+        stop = resolve;
+      });
+      return { done, stop };
+    },
+  });
+  t.after(() => jukebox.close());
+  const guest = { id: "guest", name: "Guest" };
+  const other = { id: "other", name: "Other" };
+  const charges = [];
+  jukebox.onBalance = (...args) => charges.push(args);
+  await jukebox.search(guest, "fixture", () => true);
+  for (const track of tracks.slice(0, 11))
+    jukebox.request(guest, track.id, false, 0);
+  assert.equal(jukebox.current.id, tracks[0].id);
+  assert.equal(jukebox.queue.length, 10);
+  assert.throws(
+    () => jukebox.request(guest, tracks[11].id, false, 0),
+    /request limit/,
+  );
+  await jukebox.search(other, "fixture", () => true);
+  jukebox.request(other, tracks[11].id, false, 0);
+  assert.deepEqual(charges, []);
+
+  const savedSettings = {
+    enabled: false,
+    cost: 500,
+    limit: 3,
+    mode: "approval",
+  };
+  const restoredJukebox = new DesktopJukebox({});
+  const restored = new RoomHub("MUSIC5", {
+    jukebox: restoredJukebox,
+    restored: {
+      state: { ...new RoomHub("MUSIC5").state, jukeboxSettings: savedSettings },
+      completedBots: [],
+    },
+  });
+  t.after(() => restored.close());
+  assert.deepEqual(restoredJukebox.settings, savedSettings);
 });
