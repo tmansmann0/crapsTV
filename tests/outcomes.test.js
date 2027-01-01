@@ -47,6 +47,49 @@ test("offsetting pass win and field loss retain both outcomes when the roll net 
   assert.equal(player.stats.pushes, 0);
 });
 
+test("a $10 Pass Line natural credits $20 even when a losing bet reduces the roll net", () => {
+  const { state, player } = table();
+  game.place(state, player.id, "pass", 1000);
+  game.place(state, player.id, "field", 600);
+  const [pass, field] = player.bets;
+  const before = player.bank;
+  const result = roll(state, player, [3, 4]);
+  const event = result.events[0];
+  assert.equal(player.bank - before, 2000);
+  assert.equal(event.delta, 400);
+  assert.equal(event.bets.find((bet) => bet.betId === pass.id).delta, 1000);
+  assert.equal(event.bets.find((bet) => bet.betId === field.id).delta, -600);
+  const credit = result.presentation.transfers.find(
+    (move) => move.to.kind === "bank",
+  );
+  assert.equal(credit.betId, pass.id);
+  assert.equal(credit.amount, 2000);
+  assert.equal(credit.sourceAmount, 1000);
+});
+
+test("a made point credits the Pass Line separately from a $14 Place win", () => {
+  const { state, player } = table();
+  game.place(state, player.id, "pass", 1000);
+  roll(state, player, [2, 4]);
+  game.place(state, player.id, "place-6", 1200);
+  const [pass, place] = player.bets;
+  const before = player.bank;
+  const result = roll(state, player, [2, 4]);
+  const credits = result.presentation.transfers
+    .filter((move) => move.to.kind === "bank")
+    .map((move) => [move.betId, move.amount, move.sourceAmount]);
+  assert.deepEqual(credits, [
+    [pass.id, 2000, 1000],
+    [place.id, 1400, 0],
+  ]);
+  assert.equal(player.bank - before, 3400);
+  assert.equal(result.events[0].delta, 2400);
+  assert.deepEqual(
+    player.bets.map((bet) => [bet.id, bet.amount]),
+    [[place.id, 1200]],
+  );
+});
+
 test("a genuine don’t-pass push on twelve is recorded as a push with zero delta", () => {
   const { state, player } = table();
   game.place(state, player.id, "dont", 500);

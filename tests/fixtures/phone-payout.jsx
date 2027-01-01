@@ -9,7 +9,7 @@ let state,
   refresh,
   generation = 0,
   connected = true;
-function reset({ kind = "pass", history = false } = {}) {
+function reset({ kind = "pass", history = false, pass = 500, field = 0 } = {}) {
   state = game.createState("PAYOUT");
   const player = game.join(state, "Payout Tester");
   playerId = player.id;
@@ -24,7 +24,8 @@ function reset({ kind = "pass", history = false } = {}) {
     game.beginRoll(state, playerId);
     game.finishRoll(state, [2, 2]);
     game.place(state, playerId, `odds:${player.bets[0].id}`, 600);
-  } else game.place(state, playerId, kind, kind === "place-6" ? 600 : 500);
+  } else game.place(state, playerId, kind, kind === "place-6" ? 600 : pass);
+  if (field) game.place(state, playerId, "field", field);
   if (history) {
     game.beginRoll(state, playerId);
     game.finishRoll(state, [3, 4]);
