@@ -137,6 +137,7 @@ test("two phones verify top-ups and complete a required drink assignment", async
     });
     await expect(guestDrink).toHaveValue("sip");
     await guestDrink.selectOption("shot");
+    await guestTopUp.getByLabel("Quantity").fill("2");
     await guestTopUp
       .getByRole("button", { name: /Request verification/ })
       .click();
